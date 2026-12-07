@@ -3,6 +3,9 @@
 // The loader owns every change to the game's code. A mod never patches the game itself: it asks for events (the
 // moments it wants to run in) and the loader calls it there. Two mods can then never fight over the same bytes,
 // and when the game updates only the loader has to follow.
+// A mod that needs a place no event covers (or a game build the events are not ported to) asks the loader to hook
+// a call for it: HookCall (API version 2, loader 2.0.3). The loader checks the bytes, chains mods that hook the same
+// call and refuses calls it changed itself.
 //
 //   1. mod.toml names the events the mod uses, so the loader puts those hooks in at start:
 //          loader = "2.0"
@@ -30,7 +33,8 @@
 extern "C" {
 #endif
 
-#define ML_API_VERSION 1                                 // MLApi below; a newer loader keeps every older version
+#define ML_API_VERSION 2                                 // MLApi below; a newer loader keeps every older version
+                                                         // 1: loader 2.0.0-2.0.2   2: 2.0.3, adds HookCall
 
 // ---- events (mod.toml events = [...] uses the names in quotes)
 typedef enum MLEvent {
@@ -106,6 +110,17 @@ typedef struct MLApi {
     uintptr_t (*Controlled)(uintptr_t site);              // the machine you drive, or your walker on foot (0: none)
     int (*PlayerPos)(uintptr_t site, double xyz[3]);      // where you are (seated: the machine's place)
     int (*MachineName)(uintptr_t machine, char* out, int n);   // "lowboy_2"
+
+    // ---- version 2 (loader 2.0.3). Only read these when version >= 2: an older loader's table ends above.
+
+    // Send one call in the game's code to fn instead. site_rva is the call's address and expected_target_rva the
+    // function it calls now, both as offsets from the game's base (dirttown.exe+0x...). The instruction at site_rva
+    // must be a 5-byte call (E8) or jmp (E9) to expected_target_rva, or nothing is changed and 0 comes back (the log
+    // says why: another build of the game, or the loader changed that call itself). On success *orig is what fn calls
+    // to run the game's code: the original function, or the mod that hooked the same call before (mods chain, the
+    // last one is called first). fn has the signature of the function the game calls. Works on any game build: the
+    // mod brings the addresses for the build it knows (check ml->game's build first if it supports several).
+    int (*HookCall)(const char* mod, uint32_t site_rva, uint32_t expected_target_rva, void* fn, void** orig);
 } MLApi;
 
 // version.dll exports this; MLBind below finds it
@@ -116,7 +131,8 @@ typedef const MLApi* (*MLGetApiFn)(int version);
 #endif
 
 // The loader's table, or null when the game runs without loader 2.0 (then do nothing). Looks the loader up by the
-// full path of the game folder's version.dll: Windows' own version.dll is loaded too.
+// full path of the game folder's version.dll: Windows' own version.dll is loaded too. With an older loader it falls
+// back to the oldest table: check ml->version before using what a newer version added (HookCall needs 2).
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -132,6 +148,8 @@ static inline const MLApi* MLBind(void) {
     p[n] = 0;
     HMODULE h = GetModuleHandleW(p);
     MLGetApiFn get = h ? (MLGetApiFn)(void*)GetProcAddress(h, "ModLoaderApi") : 0;
-    return get ? get(ML_API_VERSION) : 0;
+    if (!get) return 0;
+    const MLApi* api = get(ML_API_VERSION);
+    return api ? api : get(1);
 }
 #endif

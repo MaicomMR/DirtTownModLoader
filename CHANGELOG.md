@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.0.3 - 2026-12-07
+
+- New for code mods: `HookCall` (SDK API version 2). A mod can ask the loader to hook one call or jmp of the game
+  with its own addresses, on any game build, the public branch included. The loader checks the bytes first (wrong
+  build: nothing changed, 0 back and a log line), chains two mods on the same call and refuses calls it changed
+  itself. See docs/CODE_MODS.md.
+- `MLBind()` in the SDK falls back to the version 1 table on an older loader; check `ml->version` before using what
+  version 2 added.
+- Mods built for 2.0.0 to 2.0.2 work unchanged.
+
 ## 2.0.2 - 2026-12-07
 
 - Fix: the game stopped with "'lowboy' is delivered alone and is no implement kind" when a mod's trailer was ordered

@@ -3,6 +3,7 @@
 // call the Dispatch functions here.
 #pragma once
 #include "../sdk/modloader.h"
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -15,6 +16,8 @@ void Init(std::uint8_t* game, LogFn log);
 void Declare(const std::string& mod, const std::vector<std::string>& events);
 bool Wants(int event);                                    // some mod asked for it (put its hook in)
 void SetAvailable(int event, bool on);                    // its hook is in (Subscribe answers 1 only then)
+// the loader changed the game's code here (HookCall leaves these bytes alone)
+void LoaderWrote(const void* at, std::size_t len);
 
 // the hooks
 void Tick(std::uintptr_t site);

@@ -735,6 +735,7 @@ struct Writer {                                          // writes into the game
         VirtualProtect(g_ib + at, len, PAGE_EXECUTE_READWRITE, &old);
         memcpy(g_ib + at, src, len);
         VirtualProtect(g_ib + at, len, old, &old);
+        ml::LoaderWrote(g_ib + at, len);
         FlushInstructionCache(GetCurrentProcess(), g_ib + at, len);
         n++;
     }

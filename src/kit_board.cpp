@@ -8,6 +8,7 @@
 #include <cstring>
 #include <initializer_list>
 #include "kit_board.h"
+#include "ml_api.h"
 
 namespace {
 struct BoardRef { std::uint16_t at; std::uint8_t dispAt; std::uint16_t disp; };
@@ -164,6 +165,7 @@ void Put(std::uint32_t at, const void* p, std::size_t n) {
     VirtualProtect(g_ib + at, n, PAGE_EXECUTE_READWRITE, &old);
     std::memcpy(g_ib + at, p, n);
     VirtualProtect(g_ib + at, n, old, &old);
+    ml::LoaderWrote(g_ib + at, n);
     FlushInstructionCache(GetCurrentProcess(), g_ib + at, n);
 }
 }  // namespace

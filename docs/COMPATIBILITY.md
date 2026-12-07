@@ -45,7 +45,10 @@ it for the full picture.
   know are ignored). Vehicles that such a mod adds as rows in a site file stay site rows here too: they appear on
   that site only, not in the store or the spawner. Locked `.dtenc` packs cannot be read by this loader.
 - **RaresKeY Runtime**: a `version.dll` runtime that runs on the public branch, with plugins described by a
-  `mod.json` next to a DLL. This loader does not provide that runtime's API, so its plugins do not work here.
+  `mod.json` next to a DLL. This loader does not provide that runtime's API, so its plugins do not work here as they
+  are. A plugin that uses its `hook_call` can be ported with little work: `HookCall` in this loader's SDK (2.0.3)
+  takes the same call site, expected target, function and original, and works on the public branch too. See
+  [CODE_MODS.md](CODE_MODS.md#hooking-a-call-hookcall).
 - **masterknack ModLoader**: a launcher plus a hook DLL, made for the public branch. Mods made for it go through its
   launcher; this loader does not read them.
 - **Mod Manager v1.1**: changes `dirttown.exe` and `data.pack` on disk. See the next section.
@@ -67,6 +70,7 @@ of game files. Steam then restores both `dirttown.exe` and `data.pack`.
 | file overrides, `[[site_edit]]`, sites | yes | yes |
 | code mod DLLs are loaded | yes | yes |
 | code-mod events | no | yes |
+| `HookCall` (a code mod hooks a call itself, with its own addresses) | yes | yes |
 | machines, attachments, trailers from mods; the spawner; no machine limit | no | yes |
 | the loader's line on the main menu | no | yes |
 

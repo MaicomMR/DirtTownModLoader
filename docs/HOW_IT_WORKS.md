@@ -321,8 +321,8 @@ does not ask for it. Keys only count while the game's window is in front.
 ## On screen
 
 `src/kit_notice.cpp`. The main menu's foot line ("Dirt Town by ...") is one `ImDrawList::AddText` call; the
-loader's `KitFooterText` draws it, then "Mod Loader active - v2.0.2 - N mods installed" left of it in the same face,
-size and colour, and for 7 s after the menu first shows a slip at the top, "Mod Loader 2.0.2 loaded - N mods". N
+loader's `KitFooterText` draws it, then "Mod Loader active - v2.0.3 - N mods installed" left of it in the same face,
+size and colour, and for 7 s after the menu first shows a slip at the top, "Mod Loader 2.0.3 loaded - N mods". N
 counts the mod folders with a `mod.toml`, `override\`, `sites\` or a code `.dll`.
 
 Other mods' notes go below the slip: `version.dll` exports `ModLoaderNoticeBottom()` (y in pixels; -1 while the menu

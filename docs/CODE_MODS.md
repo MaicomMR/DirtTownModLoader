@@ -4,6 +4,10 @@ A code mod is a Windows DLL in a mod's folder. The loader loads it when the game
 it asks for ("events"). The mod never patches the game's code itself: the loader owns every change to the game, so
 two mods can never fight over the same bytes, and when the game updates only the loader has to follow.
 
+Where no event fits, or on a game build the events are not ported to (the public branch), a mod can ask the loader
+to hook one call of the game for it: [`HookCall`](#hooking-a-call-hookcall) (loader 2.0.3). The loader still writes
+the bytes, checks them first and chains mods that hook the same call.
+
 Everything a code mod needs is in [`sdk/`](../sdk):
 
 | file | what it is |
@@ -21,6 +25,7 @@ A complete small example is in [`examples/code_mod`](../examples/code_mod).
 - [Binding: MLBind](#binding-mlbind)
 - [Events](#events)
 - [The API table: MLApi](#the-api-table-mlapi)
+- [Hooking a call: HookCall](#hooking-a-call-hookcall)
 - [Settings and keys](#settings-and-keys)
 - [On screen: cards, notes, your own windows](#on-screen-cards-notes-your-own-windows)
 - [Threads, timing and faults](#threads-timing-and-faults)
@@ -60,7 +65,7 @@ help = "Folds up the ramps of the nearest lowboy."   # the note above the line i
   hooked, and `Subscribe` for it returns 0. Unknown names are logged and skipped.
 - **`[[setting]]`** rows become `mod_configs\<folder>.ini`. See [Settings and keys](#settings-and-keys).
 - A mod with `events` counts as needing the staging build: on any other build the player is told once that its
-  features are off.
+  features are off. A mod that only uses `HookCall` needs no `events` line and loads on any build.
 
 ## Binding: MLBind
 
@@ -80,8 +85,10 @@ BOOL WINAPI DllMain(HINSTANCE h, DWORD why, LPVOID reserved) {
 
 `MLBind()` (inline in `modloader.h`) finds the `version.dll` in the game's folder by its full path (Windows' own
 `version.dll` is loaded in the process too), and calls its export `ModLoaderApi(ML_API_VERSION)`. It returns the
-loader's `MLApi` table, or null when the game runs without loader 2.0. `ML_API_VERSION` is 1; a newer loader keeps
-every older version of the table, so a mod built against version 1 keeps working.
+loader's `MLApi` table, or null when the game runs without loader 2.0. `ML_API_VERSION` is 2 (loader 2.0.3; 1 was
+2.0.0 to 2.0.2). A newer loader keeps every older version of the table, so a mod built against version 1 keeps
+working. A mod built against version 2 on an older loader gets the version 1 table: check `ml->version >= 2` before
+you use `HookCall`, the members after `MachineName` are not there in version 1.
 
 Subscribing from `DllMain` is fine and is what the loader's own mods do. Keep the rest of `DllMain` light.
 
@@ -126,8 +133,8 @@ text (like `snprintf`) and always end `out` with a 0.
 
 | member | what it does |
 |---|---|
-| `int version` | `ML_API_VERSION` of this table (1) |
-| `const char* loader_version` | `"2.0.2"` |
+| `int version` | `ML_API_VERSION` of this table (2) |
+| `const char* loader_version` | `"2.0.3"` |
 | `uint8_t* game` | `dirttown.exe`'s base address in memory |
 | `void Log(const char* mod, const char* fmt, ...)` | a line in `mods\modloader.log`: `<mod>: <text>` (printf format, up to 1023 characters) |
 | `int Subscribe(const char* mod, int event, void* fn)` | be called at an event; 1 = done, 0 = not available (see above). Up to 16 subscribers per event |
@@ -144,9 +151,50 @@ text (like `snprintf`) and always end `out` with a 0.
 | `uintptr_t Controlled(uintptr_t site)` | the machine you drive, or your figure on foot; 0 when none |
 | `int PlayerPos(uintptr_t site, double xyz[3])` | where you are (seated: the machine's position); 1 = known |
 | `int MachineName(uintptr_t machine, char* out, int n)` | a machine's name, for example `"lowboy_2"`; 0 when it cannot be read |
+| `int HookCall(const char* mod, uint32_t site_rva, uint32_t expected_target_rva, void* fn, void** orig)` | version 2: send one call of the game to `fn`; 1 = hooked. See below |
 
 `version.dll` also exports two plain functions for mods that do not use the SDK: `float ModLoaderNoticeBottom(void)`
 and `const char* ModLoaderVersion(void)`.
+
+## Hooking a call: HookCall
+
+For a place no event covers, or a game build the events are not ported to, the loader hooks a call for your mod:
+
+```c
+typedef void (*CameraUpdateFn)(uintptr_t camera, float dt);
+static CameraUpdateFn g_origCamera;
+
+static void MyCameraUpdate(uintptr_t camera, float dt) {
+    g_origCamera(camera, dt);               // the game's own update (or the mod that hooked this call before you)
+    /* ... your change ... */
+}
+
+// in DllMain, after MLBind
+if (ml->version >= 2)
+    ml->HookCall("drone_cam", 0x123456, 0x0ABCDE, (void*)&MyCameraUpdate, (void**)&g_origCamera);
+```
+
+- `site_rva` is the address of a 5-byte `call` (E8) or `jmp` (E9) in `dirttown.exe`, `expected_target_rva` the
+  function it goes to now, both as offsets from the game's base (`dirttown.exe+0x...`, as a disassembler shows them
+  with the image based at 0).
+- The loader checks that the bytes are that call before it changes anything. If not (another build of the game, a
+  typo) nothing is changed, `HookCall` returns 0 and the log says what it found. So a game update cannot make your
+  hook write into the wrong code; it just does not go in.
+- `*orig` is set before the call is switched: your function may run right away. Call `*orig` to run the game's code.
+- **Two mods on one call chain.** The second mod's `*orig` is the first mod's function, which calls the game's. The
+  last one hooked is called first. Both pass the same `expected_target_rva` (the game's own function).
+- **The loader's own changes are refused.** A call the loader changed itself (for an event or a machine feature) is
+  not hooked and the log says so. Use the event for it, or ask for one.
+- `fn` must have the exact signature of the function the game calls (the Windows x64 calling convention). Your
+  function is called on whatever thread the game calls it on, without the loader's fault guard: catch your own
+  faults.
+- The switch is safe while the game runs: the loader changes only the call's 4-byte offset, with one locked write
+  where it can, else with the game's other threads held for the moment of the write. Hook in `DllMain` (your DLL
+  loads on a loader thread) or later.
+- Hooks stay in until the game closes.
+- You bring the addresses for the build you know. If you support several builds, check the build first (the size of
+  `dirttown.exe`, or bytes you know) and pass that build's addresses.
+- `HookCall` does not need an `events` line in `mod.toml`, and it works on the public branch as well as staging.
 
 ## Settings and keys
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.0.2 - 2026-12-07
+
+- Fix: the game stopped with "'lowboy' is delivered alone and is no implement kind" when a mod's trailer was ordered
+  by the game itself, for example brought out from the forward station's board after it was sent back. The loader now
+  turns any spawn of a mod trailer's row into its stock class, named so it keeps the mod's spec. The F10 spawner was
+  not affected.
+
 ## 2.0.1 - 2026-12-07
 
 - Tailgate lock key for hook trucks: Y (`tailgate lock` in `mod_configs\mod_loader.ini`) locks or lets go the

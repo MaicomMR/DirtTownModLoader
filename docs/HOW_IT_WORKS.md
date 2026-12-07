@@ -216,7 +216,10 @@ What the engine changes do:
   The loader hooks the trailer factory's call of the trailer's init and, for machines named `<row>` or `<row>_N`,
   swaps in the spec with the same `name` and the file's `[frame] eye`. The trailer then behaves like its class
   (`bale_trailer`: frame, rails, rack, jack, bogie, load boxes) with its own shapes, wheels and mesh. The spawner
-  spawns a mod trailer as its stock class under the row's name.
+  spawns a mod trailer as its stock class under the row's name. The game's own order of such a row (the forward
+  station's board: bring out a trailer you own) would hand the row's name to the spawn (0x102DDD0) as the kind, and
+  the game stops on that ("delivered alone and is no implement kind"). `KitSpawnFix` (`src/kit.cpp`) sees every spawn
+  request first: the kind becomes the stock class, an empty name `<row>_<n>`.
 - **Rows of another class.** A row whose class differs from its name makes that class spawnable on every map, so the
   spawner can make one by class (another one, or brought to you while seated). This also lets the game's own farm
   tractor spawn.
@@ -318,8 +321,8 @@ does not ask for it. Keys only count while the game's window is in front.
 ## On screen
 
 `src/kit_notice.cpp`. The main menu's foot line ("Dirt Town by ...") is one `ImDrawList::AddText` call; the
-loader's `KitFooterText` draws it, then "Mod Loader active - v2.0.1 - N mods installed" left of it in the same face,
-size and colour, and for 7 s after the menu first shows a slip at the top, "Mod Loader 2.0.1 loaded - N mods". N
+loader's `KitFooterText` draws it, then "Mod Loader active - v2.0.2 - N mods installed" left of it in the same face,
+size and colour, and for 7 s after the menu first shows a slip at the top, "Mod Loader 2.0.2 loaded - N mods". N
 counts the mod folders with a `mod.toml`, `override\`, `sites\` or a code `.dll`.
 
 Other mods' notes go below the slip: `version.dll` exports `ModLoaderNoticeBottom()` (y in pixels; -1 while the menu
@@ -384,9 +387,8 @@ to `kit_cmd.done`. One command a line; the results go to `mods\modloader.log` (m
 | `why` | the game's "which is yours" checks, per machine |
 
 A mod trailer is spawned by its stock class with the row's name, for example `spawn bale_trailer lowboy_1 10 20`:
-a trailer named `lowboy_N` then gets the mod's spec. **Never give a trailer row's own name as the kind**
-(`spawn lowboy ...`): the game stops with a fatal error ("delivered alone and is no implement kind"), it does not
-just refuse.
+a trailer named `lowboy_N` then gets the mod's spec. A trailer row's own name as the kind (`spawn lowboy ...`) goes
+as its stock class too (`KitSpawnFix`, see Trailers of mods), but keeps the name you give it.
 
 **`<game>\mods\kit_boxnames.txt`** (optional): `<box name> <token> [<n>]` a line, for example
 `hooklift_2_tipper ht75`, gives the box a stock hook truck starts with the file of the loose box whose prefix starts

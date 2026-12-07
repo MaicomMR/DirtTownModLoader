@@ -266,9 +266,8 @@ void SpawnTrailerBody(uintptr_t s, const char* row, const char* cls) {
 //   put <name> <x> <z> <heading>      the game's put-down (ground height, attachments follow)
 //   place <name> <x> <y> <z> <yaw>    the game's PlaceMachineAt 0xEB5C90 (exact height; yaw as that function takes it, deg)
 //   spawn <kind> <name> <x> <z>       a machine of a stock kind named <name> (a trailer named lowboy_N gets the mod's spec)
-//                                     A mod trailer goes by its stock class: "spawn bale_trailer lowboy_1". Never give a
-//                                     trailer row's own name as the kind: the game stops ("delivered alone and is no
-//                                     implement kind") and that is a fatal error, not a refusal.
+//                                     A mod trailer goes by its stock class: "spawn bale_trailer lowboy_1". A trailer
+//                                     row's own name as the kind goes as its stock class too (KitSpawnFix, kit.cpp).
 //   ground <x> <z>                    the ground height there
 //   peek <name> <hex offset> [n]      n bytes (up to 64) of the machine object, for tests
 //   bodies <x> <z> <r>                the Jolt bodies there (id, position, motion bytes, bounds)

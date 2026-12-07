@@ -140,6 +140,39 @@ extern "C" uint64_t KitBoxPrefix(const char* row) {
     return 0;
 }
 
+// The game's spawn (0x102DDD0, request: kind std::string at +0x08, name std::string at +0x38) stops the game with
+// "'lowboy' is delivered alone and is no implement kind" when a mod trailer's row name comes as the kind. The F10
+// spawner never sends one, but the game's own order does: the forward station's board (bring out a trailer you own),
+// other mod menus. Such a request goes as the trailer's stock class instead; an empty name becomes <row>_<n> so the
+// trailer factory hook still gives it the mod's spec (a name the caller gave stays: <row> or <row>_N get the spec).
+static kit::LogFn g_spawnLog = nullptr;                    // kit::Log, set where the spawn is patched
+extern "C" void KitSpawnFix(uint8_t* req) {
+    if (!g_spawnLog) return;
+    kit::LogFn Log = g_spawnLog;
+    __try {
+        GStr* kind = (GStr*)(req + 0x08);
+        if (!kind->p || kind->n == 0 || kind->n > 15) return;
+        for (auto& t : g_kitTow) {
+            if (t.name.size() != kind->n || memcmp(t.name.data(), kind->p, (size_t)kind->n) != 0) continue;
+            const size_t cl = t.cls.size();
+            // the class goes in the string's own buffer: the short-string one at +0x18, or a heap one whose
+            // capacity (at +0x18 then) holds it
+            const bool local = kind->p == (const char*)(req + 0x18);
+            if (cl > 15 || (!local && *(uint64_t*)(req + 0x18) < cl)) { Log("kit: a spawn of %s cannot go as %s", t.name.c_str(), t.cls.c_str()); return; }
+            memcpy((char*)kind->p, t.cls.c_str(), cl + 1); kind->n = cl;
+            GStr* name = (GStr*)(req + 0x38);
+            if (name->n == 0 && name->p == (const char*)(req + 0x48)) {
+                char nm[16];
+                snprintf(nm, sizeof nm, "%s_%u", t.name.c_str(), (unsigned)(GetTickCount() % 1000000u));
+                memcpy(req + 0x48, nm, strlen(nm) + 1); name->n = strlen(nm);
+            }
+            Log("kit: a spawn of %s (a mod's trailer) goes as a %s named %.*s", t.name.c_str(), t.cls.c_str(),
+                (int)name->n, name->p ? name->p : "");
+            return;
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {}
+}
+
 // an F6 order the game's order code cannot do: a loose box or a trailer of a mod. 1 when it was spawned here.
 extern "C" int KitOrderSpecial(std::uintptr_t site, const char* row) {
     if (KitBoxPrefix(row)) { KitSpawnLooseBox(site, row); return 1; }
@@ -1124,6 +1157,29 @@ uint8_t* PatchImage(uint8_t* ib) {
         else if (!rows.empty()) Log("kit: the game's machine-row code is not what was expected: mods' machines count as their base class");
     }
     w.Jmp(TIPCAVE_SITE, X + kDtvarSize, 2);             // the box file: KitPickBox
+    // mods' trailers ordered by the game itself (the board's bring out...): KitSpawnFix sees every spawn request first.
+    // The spawn's first 6 bytes (push r15; push r14; push r13) jump to a stub at stubs+0x4C0 that calls it with the
+    // request (r8), keeping rcx, rdx, r8, r9, then does those pushes and goes on at +6.
+    if (!g_kitTow.empty()) {
+        constexpr uint32_t kSpawn = 0x102DDD0;
+        if (BytesAre(kSpawn, "41574156415541545557565348")) {
+            g_spawnLog = Log;
+            uint8_t* s = stubs + 0x4C0;
+            size_t k = 0;
+            auto b = [&](std::initializer_list<uint8_t> v) { for (uint8_t x : v) s[k++] = x; };
+            b({ 0x51, 0x52, 0x41, 0x50, 0x41, 0x51 });             // push rcx, rdx, r8, r9
+            b({ 0x48, 0x83, 0xEC, 0x28 });                         // sub rsp, 0x28 (16-aligned at the call)
+            b({ 0x4C, 0x89, 0xC1 });                               // mov rcx, r8
+            b({ 0x48, 0xB8 }); uint64_t f = (uint64_t)&KitSpawnFix; memcpy(s + k, &f, 8); k += 8;   // mov rax, KitSpawnFix
+            b({ 0xFF, 0xD0 });                                     // call rax
+            b({ 0x48, 0x83, 0xC4, 0x28 });                         // add rsp, 0x28
+            b({ 0x41, 0x59, 0x41, 0x58, 0x5A, 0x59 });             // pop r9, r8, rdx, rcx
+            b({ 0x41, 0x57, 0x41, 0x56, 0x41, 0x55 });             // push r15, r14, r13 (the bytes replaced)
+            b({ 0xE9 }); int32_t back = Rel(s + k + 4, g_ib + kSpawn + 6); memcpy(s + k, &back, 4); k += 4;
+            w.Jmp(kSpawn, s, 1);
+            Log("kit: mods' trailers ordered by the game (the board's bring out) spawn as their class");
+        } else Log("kit: the game's spawn is not what was expected: bringing out a mod's trailer from the board can stop the game");
+    }
     // the HT75 tank's water (kit_water.cpp): after the game's springs each tick, the jet parts in the box's
     // draw, the gauge in the HUD's ImGui frame. Only with a mod box named *ht75*.
     bool ht75 = false;

@@ -5,7 +5,7 @@ Questions players ask about the Dirt Town Mod Loader. For making mods, see [MAKI
 ## Installing
 
 **What do I download?**
-The loader's zip, `DirtTownModLoader_2.0.1.zip`, from the
+The loader's zip, `DirtTownModLoader_2.0.2.zip`, from the
 [GitHub releases](https://github.com/veilednet/DirtTownModLoader/releases/latest) or its [Nexus Mods page](https://www.nexusmods.com/dirttown/mods/87). Then the mods you want, each as its own zip.
 
 **Where does it go?**
@@ -18,8 +18,8 @@ sits right next to `dirttown.exe`. Not in a sub-folder, not in `mods`.
 it with an older one.
 
 **How do I know it is running?**
-When the game starts, a slip at the top of the screen says "Mod Loader 2.0.1 loaded - N mods", and the main menu's
-bottom line says "Mod Loader active - v2.0.1 - N mods installed" (on the staging branch). On any branch,
+When the game starts, a slip at the top of the screen says "Mod Loader 2.0.2 loaded - N mods", and the main menu's
+bottom line says "Mod Loader active - v2.0.2 - N mods installed" (on the staging branch). On any branch,
 `Dirt Town\mods\modloader.log` is written at every start.
 
 **How do I install a mod?**

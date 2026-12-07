@@ -127,7 +127,7 @@ text (like `snprintf`) and always end `out` with a 0.
 | member | what it does |
 |---|---|
 | `int version` | `ML_API_VERSION` of this table (1) |
-| `const char* loader_version` | `"2.0.0"` |
+| `const char* loader_version` | `"2.0.1"` |
 | `uint8_t* game` | `dirttown.exe`'s base address in memory |
 | `void Log(const char* mod, const char* fmt, ...)` | a line in `mods\modloader.log`: `<mod>: <text>` (printf format, up to 1023 characters) |
 | `int Subscribe(const char* mod, int event, void* fn)` | be called at an event; 1 = done, 0 = not available (see above). Up to 16 subscribers per event |

@@ -4,7 +4,7 @@ One small file that loads Dirt Town mods. Maps, new machines and trailers in the
 mods. No launcher, no installer, no mod manager needed and it doesnt change any of the games files. Delete one file
 and the game is back to normal.
 
-Version 2.0.0, made and tested on the `staging` branch of Dirt Town (game build 0.1.0 9b728dc85f75).
+Version 2.0.1, made and tested on the `staging` branch of Dirt Town (game build 0.1.0 9b728dc85f75).
 
 [Download](https://github.com/veilednet/DirtTownModLoader/releases/latest) - [Nexus page](https://www.nexusmods.com/dirttown/mods/87) -
 [FAQ](docs/FAQ.md) - [Making mods](docs/MAKING_MODS.md) - [Code mods](docs/CODE_MODS.md)
@@ -29,6 +29,7 @@ it, old versions wont work right so uninstall and reinstall everything from scra
   the seat of a machine), At the station, another one of the same, Send back. What it brings is yours like a bought
   machine
 - Modded machines in the store at their own price, and no machine limit (you can turn that off)
+- Y in any hook truck locks and unlocks the tailgate of the dump body, the game has it but never gave it a key
 - Settings for each mod in `mod_configs\<mod>.ini`, edit in Notepad and the game picks it up in a second
 - Maps from mods show up in your sites list and leave it again when you delete the mod
 - Tells you when something is wrong (wrong game branch, broken zip, a mod made for another loader) and writes a log,
@@ -42,7 +43,7 @@ it, old versions wont work right so uninstall and reinstall everything from scra
 2. Right click Dirt Town > Manage > Browse local files
 3. Unzip the loader into that folder so `version.dll` is right next to `dirttown.exe`
 4. Drop the zips of the mods you want into the `mods` folder
-5. Start the game, a note at the top says Mod Loader 2.0.0 loaded. In a site press F10
+5. Start the game, a note at the top says Mod Loader 2.0.1 loaded. In a site press F10
 
 ```
 Dirt Town\
@@ -53,7 +54,7 @@ Dirt Town\
     HeavyHaul_2.0.zip         <- mods, as zips or folders
     modloader.log             <- written every start
   mod_configs\
-    mod_loader.ini            <- spawner key, machine limit
+    mod_loader.ini            <- spawner key, tailgate key, machine limit
     heavy_haul.ini            <- one file per mod that has settings
 ```
 

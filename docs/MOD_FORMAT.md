@@ -214,18 +214,18 @@ stops calling a callback after five faults; the log says so.
 
 ### Notes on screen
 
-When the game starts, the loader puts a note at the top of the screen ("Mod Loader 2.0.0 loaded - 12 mods").
+When the game starts, the loader puts a note at the top of the screen ("Mod Loader 2.0.1 loaded - 12 mods").
 A code mod that shows its own notes at the top uses `ml->Toast`, or starts them at `ml->NoticeBottom()`.
 `version.dll` also exports, for mods without the SDK:
 
 ```c
 float ModLoaderNoticeBottom(void);   // > 0: start your notes at this y (pixels); -1: the loader's note is still
                                      // to come, leave one note's room at the top; 0: the top is free
-const char* ModLoaderVersion(void);  // "2.0.0"
+const char* ModLoaderVersion(void);  // "2.0.1"
 ```
 
 ### Versions
 
 The loader's version is on the first line of `mods\modloader.log`, on the main menu's bottom line ("Mod Loader
-active - v2.0.0 - 12 mods installed") and under `version.dll` > Properties > Details. A `mods\*\loader\version.dll`
+active - v2.0.1 - 12 mods installed") and under `version.dll` > Properties > Details. A `mods\*\loader\version.dll`
 that is newer than the running one replaces it for the next start.

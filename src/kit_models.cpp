@@ -25,6 +25,7 @@
 #include "kit_models.h"
 #include "kit_water.h"
 #include "ml_api.h"
+#include "mod_config.h"
 #include <windows.h>
 #include <cmath>
 #include <cstring>
@@ -654,6 +655,54 @@ void ArmRow(std::uintptr_t panel, const char* id, const char* label, std::uint64
     HintVec(vec, &span);
     HudRow(panel, id, "BED", deg >= 1 ? 1 : 0, bed, binding, vec);
     VecFree(vec);
+}
+
+// ---- Tailgate lock for hook trucks ----
+// The game's Tailgate lock (action 0x2C, machines.tailgate_lock) comes with no key, so a hook truck's body could not be
+// let go. Its routine 0xCADEF0(site) does the whole job: the driven machine as a hook truck (0xC7D1D0), the body it
+// carries [m+0xF80] with a tailgate (byte [box+0x1140]) and yours, then flips the latch byte [box+0x138C] (1 locked)
+// and logs "tipper: <box>'s tailgate ..." itself. The loader's key calls it, one frame after the press, and only when
+// the latch has not changed in between (a player who bound the game's own action to the same key gets one flip).
+namespace {
+using TailgateFn = void (*)(std::uintptr_t site);
+constexpr std::uint32_t RVA_TAILGATE = 0xCADEF0, VT_HOOKLIFT = 0x1D802C0;
+int g_tgOk = -1;                                      // -1 not checked, 0 the routine is not what was expected, 1 ok
+std::uintptr_t g_tgBox = 0; int g_tgLatch = -1;       // a press waiting for the next frame
+bool g_tgWas = false;
+std::uintptr_t DrivenHookBody(std::uintptr_t s) {
+    if (At<std::int32_t>(s + 0x152F0) != 2) return 0;
+    std::int32_t i = At<std::int32_t>(s + 0x152EC);
+    std::uintptr_t b = At<std::uintptr_t>(s + 0x14EE0), e = At<std::uintptr_t>(s + 0x14EE8);
+    if (i < 0 || (std::uint64_t)i >= (e - b) / 8) return 0;
+    std::uintptr_t m = At<std::uintptr_t>(b + (std::uint64_t)i * 8);
+    if (!m || At<std::uintptr_t>(m) != (std::uintptr_t)(g_ib + VT_HOOKLIFT)) return 0;
+    std::uintptr_t box = At<std::uintptr_t>(m + 0xF80);
+    return box && At<std::uint8_t>(box + 0x1140) ? box : 0;
+}
+void TailgateKeyImpl(std::uintptr_t s) {
+    if (g_tgOk < 0) {
+        g_tgOk = !memcmp(g_ib + RVA_TAILGATE, "\x53\x48\x83\xEC\x20\x48\x89\xCB\x83\xB9\xF0\x52\x01\x00\x02", 15) &&
+                 !memcmp(g_ib + RVA_TAILGATE + 0x98, "\x80\xB0\x8C\x13\x00\x00\x01", 7) ? 1 : 0;   // xor [rax+0x138C], 1
+        // (not the vtable's update slot: dump_only rows put the loader's HookliftUpdate there)
+        if (!g_tgOk) Log("kit: the game's tailgate lock is not what was expected: the tailgate lock key is off");
+    }
+    if (!g_tgOk) return;
+    if (g_tgBox) {                                    // pressed last frame
+        std::uintptr_t box = DrivenHookBody(s);
+        if (box == g_tgBox && At<std::uint8_t>(box + 0x138C) == g_tgLatch) ((TailgateFn)(g_ib + RVA_TAILGATE))(s);
+        g_tgBox = 0;
+    }
+    DWORD pid = 0; GetWindowThreadProcessId(GetForegroundWindow(), &pid);
+    bool down = pid == GetCurrentProcessId() && cfg::Held(cfg::Key("mod_loader", "tailgate lock"));
+    if (down && !g_tgWas) {
+        if (std::uintptr_t box = DrivenHookBody(s)) { g_tgBox = box; g_tgLatch = At<std::uint8_t>(box + 0x138C); }
+    }
+    g_tgWas = down;
+}
+}  // namespace
+void TailgateKey(std::uintptr_t site) {
+    if (!site || !g_ib) return;
+    __try { TailgateKeyImpl(site); } __except (EXCEPTION_EXECUTE_HANDLER) { g_tgBox = 0; }
 }
 
 void AddVoice(const std::string& row, const std::string& engine, float turbo, float gain, float spool) {

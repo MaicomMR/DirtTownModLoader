@@ -28,6 +28,7 @@
 // 0x19C9B60(out double4, m) centre, 0x19C9C80(out float4, m) rotation (x, y, z, w). Footprint 0xCA7D40(site, n, 0,
 // out 0x30 bytes: four extents, then a vector freed with 0x1B0E4E0(p, size)).
 #include "kit_bring.h"
+#include "kit_models.h"
 #include <windows.h>
 #include <algorithm>
 #include <cmath>
@@ -927,4 +928,7 @@ void kit::bring::Tick(std::uintptr_t site) {
     __try { kbr::SweepBody(site); } __except (EXCEPTION_EXECUTE_HANDLER) {}
 }
 
-extern "C" void KitBringFrame(std::uintptr_t site) { kit::bring::Tick(site); }
+extern "C" void KitBringFrame(std::uintptr_t site) {
+    kit::bring::Tick(site);
+    kit::models::TailgateKey(site);                     // the tailgate lock key in hook trucks (kit_models.cpp)
+}

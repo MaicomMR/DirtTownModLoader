@@ -35,6 +35,9 @@ void SetHookliftUpdate(void* orig);
 void ArmRow(std::uintptr_t panel, const char* id, const char* label, std::uint64_t active, const char* value,
             std::uint64_t binding, void* hints);
 void SetArmRows(std::uint64_t* capSlot);
+// once a frame on the game thread: mod_loader.ini "tailgate lock" (Y) in any hook truck locks or lets go the tailgate
+// of the body it carries, through the game's own Tailgate lock routine (the game ships that action with no key)
+void TailgateKey(std::uintptr_t site);
 void Voice(std::uintptr_t rec, std::uintptr_t audio);
 // the game's cab screen draw and camera update (the cab_screen and camera events)
 void SetCab(void* drawFn, void* camFn);

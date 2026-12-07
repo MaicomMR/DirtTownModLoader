@@ -14,3 +14,4 @@ src/kit_dec2.h
 *.exp
 *.lib
 *.res
+backup_dll/

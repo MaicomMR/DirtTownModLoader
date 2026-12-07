@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.0.1 - 2026-12-07
+
+- Tailgate lock key for hook trucks: Y (`tailgate lock` in `mod_configs\mod_loader.ini`) locks or lets go the
+  tailgate of the dump body a hook truck carries, the game's own hook truck and every mod built on it. The game has
+  this action (machines.tailgate_lock) but ships it with no key; the loader calls the game's own routine. If the
+  game's action is bound to the same key the tailgate still flips once.
+
 ## 2.0.0 - 2026-12-07
 
 **One loader for every mod.**

@@ -3,8 +3,9 @@
 A plain, open format for Dirt Town mods: a folder or a zip with a `mod.toml`, read by one small `version.dll`.
 No launcher, no installer, no changes to `dirttown.exe` or `data.pack` on disk.
 
-This is the field-by-field reference. For a step-by-step guide see `MAKING_MODS.md`; for code mods, `CODE_MODS.md`
-(both in the docs folder on GitHub: https://github.com/veilednet/DirtTownModLoader).
+This is the field-by-field reference. For a step-by-step guide see `MAKING_MODS.md` (or `QUICKSTART.md` for a
+first mod in 15 minutes); for code mods, `CODE_MODS.md`; for models, `MODELS.md`; when something does not work,
+`TROUBLESHOOTING.md`. All in the docs folder on GitHub: https://github.com/veilednet/DirtTownModLoader/tree/main/docs
 
 ## For players
 

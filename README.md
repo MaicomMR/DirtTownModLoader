@@ -110,15 +110,21 @@ and mods youre on. More in [docs/FAQ.md](docs/FAQ.md).
 
 ## For mod makers
 
-The format is free to use for any mod.
+The format is free to use for any mod. Most mods need no programming, just files and a short `mod.toml`.
+**Start at [docs/README.md](docs/README.md)**, it says which page you need.
 
+- [docs/QUICKSTART.md](docs/QUICKSTART.md) - your first mod in 15 minutes: a picture, then a truck in the store
+- [docs/GAME_FILES.md](docs/GAME_FILES.md) - get the games own files out of `data.pack` and what each one does
 - [docs/MAKING_MODS.md](docs/MAKING_MODS.md) - step by step: overrides, a machine in the store, trailers, maps,
   settings, packing
+- [docs/MODELS.md](docs/MODELS.md) - 3D models: the `.mesh` format, parts, Blender to game, walk files
 - [docs/MOD_FORMAT.md](docs/MOD_FORMAT.md) - every `mod.toml` field
 - [docs/CODE_MODS.md](docs/CODE_MODS.md) - the SDK for code mods: events, the API, settings, drawing with the games
   Dear ImGui
+- [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) - every log line that means something is wrong, and the fix
 - [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) - getting a mod made for another loader to load here
 - [docs/HOW_IT_WORKS.md](docs/HOW_IT_WORKS.md) - what the loader does inside
+- [tools/](tools) - `dt_files.py` (game files), `dt_mesh.py` (models, OBJ in and out), `dt_walk.py` (walk files)
 - [examples/](examples) - a small data mod and a small code mod
 
 ## Building

@@ -1,8 +1,10 @@
 # Making data mods
 
 A step-by-step guide to mods made of files: replacing game files, adding a machine to the store, trailers, maps and
-settings, then packing and testing. No programming needed. For code (DLL) mods see [CODE_MODS.md](CODE_MODS.md);
-every `mod.toml` field is listed in [MOD_FORMAT.md](MOD_FORMAT.md).
+settings, then packing and testing. No programming needed. New here? [QUICKSTART.md](QUICKSTART.md) gets you to a
+working mod in 15 minutes, and [README.md](README.md) lists every page. For code (DLL) mods see
+[CODE_MODS.md](CODE_MODS.md); every `mod.toml` field is listed in [MOD_FORMAT.md](MOD_FORMAT.md); models are in
+[MODELS.md](MODELS.md); when something does not work, [TROUBLESHOOTING.md](TROUBLESHOOTING.md).
 
 ## Contents
 
@@ -26,8 +28,10 @@ every `mod.toml` field is listed in [MOD_FORMAT.md](MOD_FORMAT.md).
   Mods that only replace files or add a map also work on the public branch.
 - The loader installed: `version.dll` next to `dirttown.exe`.
 - A text editor for `.toml` files, and whatever you use to make meshes and pictures.
-- The game's own files as a reference. They are packed in `data.pack`; the loader's log tells you every path the
-  game reads (step 12), and those are the paths you use.
+- The game's own files as a reference. They are packed in `data.pack`: copy any of them out with
+  [`tools/dt_files.py`](../tools/dt_files.py) (`python dt_files.py get machines/hooklift.toml`). See
+  [GAME_FILES.md](GAME_FILES.md) for what each file does.
+- Python 3.8 or newer for the tools in [`tools/`](../tools).
 
 ## 2. The folder
 
@@ -82,8 +86,10 @@ mods\my_truck\ui\machines\dozer.jpg         replaces the dozer's store picture
 mods\my_truck\machines\hooklift_mytruck.toml   adds a file the game did not have
 ```
 
-How to find a path: start the game once with the loader, play a little, and open `mods\modloader.log`. Every file
-the game reads is listed once as `read <path>`, for example `read machines/dozer.toml`. Use that path in your mod.
+How to find a path: `python dt_files.py list` prints every file of the game with its path, and
+`python dt_files.py get <path>` copies it out to start from. Or start the game once with the loader, play a little,
+and open `mods\modloader.log`: every file the game reads is listed once as `read <path>`, for example
+`read machines/dozer.toml`. Use that path in your mod.
 
 The other layout, for mods that are only files: put them in an `override\` folder instead
 (`mods\my_map\override\props.toml`). A mod with an `override\` folder gets only that folder served; it may still
@@ -101,7 +107,9 @@ works like that class (its physics, controls and panel) with its own model, numb
 on the hook truck:
 
 **a) The machine's file**, `machines/<class>_<kind>.toml`: here `machines/hooklift_mytruck.toml`. Start from a copy
-of the class's own file (`machines/hooklift.toml`) and change what you need; point its `[mesh] file` at your mesh:
+of the class's own file (`python dt_files.py get machines/hooklift.toml`, then rename it) and change what you need.
+Keep `[mesh] file = "hooklift.mesh"` to use the stock model, or point it at your own (see [MODELS.md](MODELS.md),
+and ship its `.walk.toml` next to it):
 
 ```toml
 [mesh]
@@ -217,6 +225,13 @@ The loader adds your file to `machines/tractor.toml`'s list of trailers and make
 machines named `lowboy` or `lowboy_N` get your spec. The game's tractor class is the one that tows trailers. Heavy
 Haul (lowboy, flatbed, end dump, tanker) is the full example.
 
+The row name is the trailer's **name**, not a kind the game knows. The game spawns a trailer as its class
+(`bale_trailer`), and the name is what makes it yours. The F10 spawner does this right. If you write code or a tool
+that spawns machines, ask for the class as the kind and give the row name (or `<row>_<N>`) as the machine's name.
+
+The trailer classes' stock models are not in the staging data, so a trailer mod ships its own `.mesh` and
+`.walk.toml` ([MODELS.md](MODELS.md)).
+
 ## 8. Sites (maps)
 
 Put a site in `sites\<site>\`:
@@ -312,6 +327,8 @@ Include: a `README.txt` saying what the mod does, that it needs the Dirt Town Mo
 
 ## 13. Common mistakes
 
+Every log line that means something went wrong, with the fix, is in [TROUBLESHOOTING.md](TROUBLESHOOTING.md).
+
 - **Files at the top of the zip with no `mod.toml`.** A zip (or folder) needs a `mod.toml` or an `override\` folder,
   or the loader does not know it is a mod.
 - **The `kind` file is missing or misnamed.** `class = "hooklift"` and `kind = "mytruck"` need exactly
@@ -326,3 +343,7 @@ Include: a `README.txt` saying what the mod does, that it needs the Dirt Town Mo
 - **Shipping `version.dll` or a `mod_configs` file.**
 - **Testing machines on the public branch.** Machines from mods need staging; the loader says so once.
 - **Two copies of the mod**, a folder and a zip with the same mod: the folder is used, and your new zip is not.
+- **A file named like the stock one** (`machines/hooklift.toml` instead of `machines/hooklift_mytruck.toml`): it
+  replaces the stock machine's file and changes every one of them.
+- **A model changed, its walk file not.** The game then ignores the walk file. Run
+  `python dt_walk.py check mods\my_truck\machines` before you pack.

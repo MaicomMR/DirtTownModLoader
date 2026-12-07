@@ -4,7 +4,8 @@ One small file that loads Dirt Town mods. Maps, new machines and trailers in the
 mods. No launcher, no installer, no mod manager needed and it doesnt change any of the games files. Delete one file
 and the game is back to normal.
 
-Version 2.0.3, made and tested on the `staging` branch of Dirt Town (game build 0.1.0 9b728dc85f75).
+Version 2.0.4, made for Dirt Town 0.1.0 9b728dc85f75. That build is on both Steam branches, public and staging, so
+it works on either one: no need to switch branch. [Game versions](docs/GAME_VERSIONS.md) has the details.
 
 [Download](https://github.com/veilednet/DirtTownModLoader/releases/latest) - [Nexus page](https://www.nexusmods.com/dirttown/mods/87) -
 [FAQ](docs/FAQ.md) - [Making mods](docs/MAKING_MODS.md) - [Code mods](docs/CODE_MODS.md)
@@ -32,18 +33,18 @@ it, old versions wont work right so uninstall and reinstall everything from scra
 - Y in any hook truck locks and unlocks the tailgate of the dump body, the game has it but never gave it a key
 - Settings for each mod in `mod_configs\<mod>.ini`, edit in Notepad and the game picks it up in a second
 - Maps from mods show up in your sites list and leave it again when you delete the mod
-- Tells you when something is wrong (wrong game branch, broken zip, a mod made for another loader) and writes a log,
+- Tells you when something is wrong (a game build it is not made for, broken zip, a mod made for another loader) and writes a log,
   `mods\modloader.log`
 - If an old mod zip puts an older `version.dll` back, the newer loader puts itself back on the next start
 
 ## Install
 
-1. For modded machines switch to staging branch: in Steam right click Dirt Town > Properties > Betas > `staging`.
-   Maps work on public too
-2. Right click Dirt Town > Manage > Browse local files
-3. Unzip the loader into that folder so `version.dll` is right next to `dirttown.exe`
-4. Drop the zips of the mods you want into the `mods` folder
-5. Start the game, a note at the top says Mod Loader 2.0.3 loaded. In a site press F10
+1. Right click Dirt Town > Manage > Browse local files
+2. Unzip the loader into that folder so `version.dll` is right next to `dirttown.exe`
+3. Drop the zips of the mods you want into the `mods` folder
+4. Start the game, a note at the top says Mod Loader 2.0.4 loaded. In a site press F10
+
+Public or staging branch, both work.
 
 ```
 Dirt Town\
@@ -87,8 +88,10 @@ in memory while the game runs and every spot it changes is checked first. The fu
 programs flag any `version.dll` next to a game just because of what it is.
 
 **Which branch do I need?**
-`staging` for machines, trailers, the spawner and code mods. On public, maps and file mods still load and the loader
-tells you once that the machine stuff is off.
+Either. Public and staging are the same game build right now (0.1.0 9b728dc85f75), and the loader goes by the
+build, not the branch. When the game updates and the loader doesnt know the new build yet, maps and file mods still
+load and the loader tells you once that the machine stuff is off until a loader update. More in
+[docs/GAME_VERSIONS.md](docs/GAME_VERSIONS.md).
 
 **A mod doesnt show up**
 Check `version.dll` is right next to `dirttown.exe`, the mod is directly in `mods` (not in another folder) and its
@@ -105,8 +108,8 @@ A mod: replace its zip. The loader: unzip the new one over the old one. When the
 turn off with a message until theres a loader update.
 
 **Found a bug?**
-Open an [issue](https://github.com/veilednet/DirtTownModLoader/issues) with your `mods\modloader.log` and what branch
-and mods youre on. More in [docs/FAQ.md](docs/FAQ.md).
+Open an [issue](https://github.com/veilednet/DirtTownModLoader/issues) with your `mods\modloader.log` and the mods
+youre using (the log has the game build and branch). More in [docs/FAQ.md](docs/FAQ.md).
 
 ## For mod makers
 

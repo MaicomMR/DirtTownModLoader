@@ -18,6 +18,8 @@ bool Wants(int event);                                    // some mod asked for 
 void SetAvailable(int event, bool on);                    // its hook is in (Subscribe answers 1 only then)
 // the loader changed the game's code here (HookCall leaves these bytes alone)
 void LoaderWrote(const void* at, std::size_t len);
+// the loader's game changes are in (MLApi.engine)
+void EngineOn();
 
 // the hooks
 void Tick(std::uintptr_t site);

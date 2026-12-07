@@ -28,7 +28,7 @@ C runtime into the DLL, so players need nothing else installed.
 1. Make the folder `Dirt Town\mods\hello\` and copy `mod\mod.toml` and `mod\hello.dll` into it. The folder name
    matters: the code calls itself `"hello"`, and that is the name the loader knows the mod by (its settings are in
    `mod_configs\hello.ini`).
-2. Start the game (staging branch: events need it) and load a site.
+2. Start the game (on the loader's game build: events need it) and load a site.
 3. Press **Ctrl+H**. A note at the top says where you are, and a card at the bottom shows the key for 4 seconds.
 4. `Dirt Town\mod_configs\hello.ini` now holds `say hello = Ctrl+H`. Change it to `F7`, save, and F7 works within a
    second, no restart.
@@ -45,7 +45,7 @@ C runtime into the DLL, so players need nothing else installed.
 
 - `MLBind()` returns null when the game runs without the loader 2.0: the mod then does nothing.
 - `Subscribe` returns 0 when the event's hook is not in: the event is missing from `events = [...]`, the game is not
-  the staging build, or the game's code there is not what the loader knows.
+  the loader's build, or the game's code there is not what the loader knows.
 - `KeyPressed` is true once per key press; `KeyName` gives the key as the player set it, for on-screen text.
 - A card (`ml->Card`) must be handed in every tick (or frame) it should show; it goes away a moment after the last.
 

@@ -4,6 +4,7 @@
 #include "kit_bring.h"
 #include "kit_notice.h"
 #include "kit_spawner.h"
+#include "mod_dirs.h"
 #include <windows.h>
 #include <tlhelp32.h>
 #include <atomic>
@@ -348,7 +349,11 @@ void Init(std::uint8_t* game, LogFn log) {
     g_api.NoticeBottom = &ApiNoticeBottom;
     g_api.Controlled = &ApiControlled; g_api.PlayerPos = &ApiPlayerPos; g_api.MachineName = &ApiMachineName;
     g_api.HookCall = &ApiHookCall;
+    g_api.game_id = mods::GameId().c_str(); g_api.game_version = mods::GameNumber().c_str();
+    g_api.steam_branch = mods::SteamBranch().c_str(); g_api.engine = 0;
 }
+void EngineOn() { g_api.engine = 1; }
+
 void LoaderWrote(const void* at, std::size_t len) {
     std::lock_guard<std::mutex> lk(g_hookLock);
     g_loaderWrites.push_back({ (std::uint8_t*)at, len });

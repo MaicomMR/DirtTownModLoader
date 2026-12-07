@@ -5,8 +5,8 @@ programming and no 3D modelling. Takes about 15 minutes.
 
 You need:
 
-- Dirt Town with the Mod Loader installed (`version.dll` next to `dirttown.exe`), on the **staging** branch for
-  step 2 (Steam > Dirt Town > Properties > Betas > `staging`)
+- Dirt Town with the Mod Loader installed (`version.dll` next to `dirttown.exe`). Public or staging branch, both
+  are the build the loader is made for
 - [Python 3](https://www.python.org/downloads/) for the tools (on Windows tick "Add python.exe to PATH" when you
   install it)
 - A text editor (Notepad works; [Notepad++](https://notepad-plus-plus.org/) or VS Code are nicer) and a picture
@@ -129,8 +129,8 @@ another engine sound (`voice = "hauler"`), trailers. All in [MAKING_MODS.md](MAK
 
 1. Make a folder `MyFirstMod_1.0`, and in it `mods\my_first_mod\` with your files. So the zip holds
    `mods/my_first_mod/mod.toml` and so on.
-2. Add a `README.txt` in `mods\my_first_mod\`: what it does, that it needs the Dirt Town Mod Loader 2.0 and the
-   staging branch.
+2. Add a `README.txt` in `mods\my_first_mod\`: what it does, that it needs the Dirt Town Mod Loader 2.0, and the
+   game build you tested on (line 2 of `mods\modloader.log`).
 3. Zip it: right click > Send to > Compressed (zipped) folder.
 4. Test the zip: move your folder out of `mods`, drop the zip into `mods`, start the game.
 

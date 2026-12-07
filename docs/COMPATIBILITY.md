@@ -63,12 +63,15 @@ this loader treats it as an unknown build: data mods, sites and code DLLs still 
 To go back to the game's own files: Steam > right-click Dirt Town > Properties > Installed Files > Verify integrity
 of game files. Steam then restores both `dirttown.exe` and `data.pack`.
 
-## Which game branch
+## Which game build
 
-| | public branch | staging (0.1.0 9b728dc85f75) |
+The loader goes by the game's build, not the Steam branch: public and staging are both 0.1.0 9b728dc85f75 since
+2026-12-07. Details, and how a mod says which builds it is for: [GAME_VERSIONS.md](GAME_VERSIONS.md).
+
+| | another build | 0.1.0 9b728dc85f75 (public and staging) |
 |---|---|---|
 | file overrides, `[[site_edit]]`, sites | yes | yes |
-| code mod DLLs are loaded | yes | yes |
+| code mod DLLs are loaded (unless their `game` line leaves the build out) | yes | yes |
 | code-mod events | no | yes |
 | `HookCall` (a code mod hooks a call itself, with its own addresses) | yes | yes |
 | machines, attachments, trailers from mods; the spawner; no machine limit | no | yes |

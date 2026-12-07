@@ -1,8 +1,8 @@
 # How the Dirt Town Mod Loader works
 
 This page is for the curious and for people reading the source. Players do not need any of it: see the
-[README](../README.md). Addresses below are offsets into `dirttown.exe` build 0.1.0 9b728dc85f75 (the `staging`
-branch) unless said otherwise.
+[README](../README.md). Addresses below are offsets into `dirttown.exe` build 0.1.0 9b728dc85f75 (on both the `public`
+and `staging` branches since 2026-12-07) unless said otherwise.
 
 ## Contents
 
@@ -13,7 +13,7 @@ branch) unless said otherwise.
 - [mod.toml mods: files, site edits and catalog rows](#modtoml-mods-files-site-edits-and-catalog-rows)
 - [Sites](#sites)
 - [Code mods](#code-mods)
-- [The engine changes (staging build only)](#the-engine-changes-staging-build-only)
+- [The engine changes (one game build)](#the-engine-changes-one-game-build)
 - [The spawner (F10)](#the-spawner-f10)
 - [Events for code mods](#events-for-code-mods)
 - [Settings: mod_configs](#settings-mod_configs)
@@ -160,17 +160,22 @@ helper DLLs can go in a sub-folder. The log says `code mod loaded: ...` or `code
 
 A code mod binds to the loader with `MLBind()` and subscribes to events: see [CODE_MODS.md](CODE_MODS.md).
 
-## The engine changes (staging build only)
+## The engine changes (one game build)
 
 The machine features change the game's code in memory. They are made for one build, and the loader checks the exe
 before it changes anything:
 
-- **The build check.** `dirttown.exe`'s file size must be the staging build's. If it is not, no engine change is
+- **Which game it is.** At start the loader reads the game's build id from its own texts in memory (the 12-hex id
+  that sits most often next to the version, `0.1.0` / `9b728dc85f75`) and the Steam branch and build number from
+  `steamapps\appmanifest_5275590.acf` (UserConfig BetaKey). Both go on line 2 of the log, and code mods get them
+  (`ml->game_id`, `ml->steam_branch`). Mods with a `game = [...]` line that leaves this build out are skipped before
+  anything else (mod_dirs.cpp). See [GAME_VERSIONS.md](GAME_VERSIONS.md).
+- **The build check.** The build id must be `9b728dc85f75` and `dirttown.exe`'s file size that build's. If not, no engine change is
   made at all: no catalog rows in the game's machine list, no spawner, no code-mod events, no loader line on the main
   menu. Data overrides, site edits, sites and code DLL loading still work. When an installed mod has catalog rows or
-  events, a message (once per exe build) names those mods. The SHA-256 of the exe decides the wording: the public
-  branch ("switch to staging"), or anything else ("the game was updated, or another tool changed dirttown.exe on
-  disk: verify the game files").
+  events, a message (once per build) names those mods, the build the player has and the one the loader is made for:
+  wait for a loader update, or switch to a branch that still has that build, or verify the game files if another
+  tool changed dirttown.exe on disk. The exe's SHA-256 goes to the log.
 - **Every place is checked.** Each patch site's bytes are compared with what the loader expects before it is
   changed. If a place differs, that feature stays off and the log says which and why.
 
@@ -321,8 +326,8 @@ does not ask for it. Keys only count while the game's window is in front.
 ## On screen
 
 `src/kit_notice.cpp`. The main menu's foot line ("Dirt Town by ...") is one `ImDrawList::AddText` call; the
-loader's `KitFooterText` draws it, then "Mod Loader active - v2.0.3 - N mods installed" left of it in the same face,
-size and colour, and for 7 s after the menu first shows a slip at the top, "Mod Loader 2.0.3 loaded - N mods". N
+loader's `KitFooterText` draws it, then "Mod Loader active - v2.0.4 - N mods installed" left of it in the same face,
+size and colour, and for 7 s after the menu first shows a slip at the top, "Mod Loader 2.0.4 loaded - N mods". N
 counts the mod folders with a `mod.toml`, `override\`, `sites\` or a code `.dll`.
 
 Other mods' notes go below the slip: `version.dll` exports `ModLoaderNoticeBottom()` (y in pixels; -1 while the menu

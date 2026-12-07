@@ -62,7 +62,7 @@ wheel_fl  wheel_fr  wheel_ml  wheel_mr  wheel_rl  wheel_rr  wiper_l  wiper_l_axi
 
 `fl` is front left, `mr` middle right, and so on. Left is `+x`.
 
-The tractor and trailer models are not in the staging data. Heavy Haul's models have the parts the game needs, so
+The tractor and trailer models are not in the game's data. Heavy Haul's models have the parts the game needs, so
 use them with `--like`:
 
 | class | parts the game uses |

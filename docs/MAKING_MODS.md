@@ -24,8 +24,8 @@ working mod in 15 minutes, and [README.md](README.md) lists every page. For code
 
 ## 1. What you need
 
-- Dirt Town on the **staging** branch if your mod adds machines (Steam > Dirt Town > Properties > Betas > staging).
-  Mods that only replace files or add a map also work on the public branch.
+- Dirt Town on the game build the loader is made for if your mod adds machines (0.1.0 9b728dc85f75: public and
+  staging both have it). Mods that only replace files or add a map work on any build. See [GAME_VERSIONS.md](GAME_VERSIONS.md).
 - The loader installed: `version.dll` next to `dirttown.exe`.
 - A text editor for `.toml` files, and whatever you use to make meshes and pictures.
 - The game's own files as a reference. They are packed in `data.pack`: copy any of them out with
@@ -132,7 +132,7 @@ tagline = "Tri-axle dump truck."   # the line under its name in the store
 **c) The store picture**, `ui/machines/hooklift_mytruck.jpg` (640 x 480 like the game's). Without one, the store
 shows the class's picture.
 
-That is all. With the mod installed, on the staging branch:
+That is all. With the mod installed:
 
 - the truck is in the **store** at its price;
 - it is in the **F10 spawner**, Machines tab, under "From mods" with your mod's name on a tag;
@@ -229,7 +229,7 @@ The row name is the trailer's **name**, not a kind the game knows. The game spaw
 (`bale_trailer`), and the name is what makes it yours. The F10 spawner does this right. If you write code or a tool
 that spawns machines, ask for the class as the kind and give the row name (or `<row>_<N>`) as the machine's name.
 
-The trailer classes' stock models are not in the staging data, so a trailer mod ships its own `.mesh` and
+The trailer classes' stock models are not in the game's data, so a trailer mod ships its own `.mesh` and
 `.walk.toml` ([MODELS.md](MODELS.md)).
 
 ## 8. Sites (maps)
@@ -308,7 +308,8 @@ folder. Both give `mods\my_truck`. Use a normal zip (Windows' "Send to > Compres
 Deflate): no passwords, no other packing methods.
 
 Leave out: `version.dll` (the loader is its own download), any `mod_configs` files, build leftovers, backups.
-Include: a `README.txt` saying what the mod does, that it needs the Dirt Town Mod Loader 2.0, and which branch.
+Include: a `README.txt` saying what the mod does, that it needs the Dirt Town Mod Loader 2.0, and the game build you
+tested it on (the second line of `mods\modloader.log`).
 
 ## 12. Testing
 
@@ -341,7 +342,10 @@ Every log line that means something went wrong, with the fix, is in [TROUBLESHOO
   line.
 - **A `find` text that is not there exactly once.**
 - **Shipping `version.dll` or a `mod_configs` file.**
-- **Testing machines on the public branch.** Machines from mods need staging; the loader says so once.
+- **Testing machines on a build the loader is not made for.** Machines from mods need the loader's build; the loader
+  says so once.
+- **A `game = [...]` line on a mod that does not need it.** Leave it out unless your mod brings its own addresses:
+  with it, your mod stops loading at the next game update even when a loader update would have covered it.
 - **Two copies of the mod**, a folder and a zip with the same mod: the folder is used, and your new zip is not.
 - **A file named like the stock one** (`machines/hooklift.toml` instead of `machines/hooklift_mytruck.toml`): it
   replaces the stock machine's file and changes every one of them.

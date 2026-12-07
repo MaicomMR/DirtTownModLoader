@@ -33,8 +33,9 @@
 extern "C" {
 #endif
 
-#define ML_API_VERSION 2                                 // MLApi below; a newer loader keeps every older version
+#define ML_API_VERSION 3                                 // MLApi below; a newer loader keeps every older version
                                                          // 1: loader 2.0.0-2.0.2   2: 2.0.3, adds HookCall
+                                                         // 3: 2.0.4, adds game_id, game_version, steam_branch, engine
 
 // ---- events (mod.toml events = [...] uses the names in quotes)
 typedef enum MLEvent {
@@ -121,6 +122,18 @@ typedef struct MLApi {
     // last one is called first). fn has the signature of the function the game calls. Works on any game build: the
     // mod brings the addresses for the build it knows (check ml->game's build first if it supports several).
     int (*HookCall)(const char* mod, uint32_t site_rva, uint32_t expected_target_rva, void* fn, void** orig);
+
+    // ---- version 3 (loader 2.0.4). Only read these when version >= 3.
+
+    // Which game this is. game_id is the game's own build id, the 12 hex digits its main menu shows
+    // ("9b728dc85f75"): the same id means the same dirttown.exe, whichever Steam branch it came from. A mod with
+    // its own addresses (HookCall) picks them by game_id. "" when it was not found.
+    const char* game_id;
+    const char* game_version;                             // "0.1.0" ("" when not found)
+    const char* steam_branch;                             // the branch picked in Steam: "public", "staging" ("" not Steam)
+    // 1: the loader's own game changes are in (this game_id is one the loader is made for), so events fire and mod
+    // machines and the spawner work. 0: another build: only files, maps and HookCall work, events never fire.
+    int engine;
 } MLApi;
 
 // version.dll exports this; MLBind below finds it
@@ -132,7 +145,8 @@ typedef const MLApi* (*MLGetApiFn)(int version);
 
 // The loader's table, or null when the game runs without loader 2.0 (then do nothing). Looks the loader up by the
 // full path of the game folder's version.dll: Windows' own version.dll is loaded too. With an older loader it falls
-// back to the oldest table: check ml->version before using what a newer version added (HookCall needs 2).
+// back to the oldest table: check ml->version before using what a newer version added (HookCall needs 2,
+// game_id and engine need 3).
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN

@@ -15,11 +15,12 @@ first mod in 15 minutes); for code mods, `CODE_MODS.md`; for models, `MODELS.md`
 - To **turn a mod off**, put `_` in front of its name (`_MyTruck.zip`) or delete it.
 - To **update a mod**, replace its zip. Nothing else changes.
 - Settings that can be changed are written to `Dirt Town\mod_configs\<mod>.ini` the first time the mod loads.
-- If something is wrong (wrong game branch, a mod needs a newer loader, a zip is damaged, a mod was made for
+- If something is wrong (a game build the loader or a mod is not made for, a mod needs a newer loader, a zip is damaged, a mod was made for
   another loader), a message box says so **once**. `mods\modloader.log` has the details.
 
-Machines, the F10 spawner, the store rows and code mods' events need the game's **staging** branch (Steam > Dirt
-Town > Properties > Betas > staging). File-only mods (maps, textures, data tweaks) work on any branch.
+Machines, the F10 spawner, the store rows and code mods' events need the game build the loader is made for, 0.1.0
+9b728dc85f75 (on both the public and staging branches). File-only mods (maps, textures, data tweaks) work on any
+build. See [GAME_VERSIONS.md](GAME_VERSIONS.md).
 
 ## For modders
 
@@ -83,6 +84,7 @@ author = "you"
 description = "A tri-axle dump truck."
 loader = "2.0"                  # the oldest loader this mod works with (an older one skips it and says so)
 enabled = true                  # false = not loaded
+# game = ["9b728dc85f75"]       # only for mods with their own addresses: the game builds they are for (2.0.4)
 needs = ["machines/hooklift_mytruck.mesh"]   # skipped (and logged) when one is missing
 events = ["tick"]               # code mods only: the loader events its DLL uses (below)
 
@@ -126,6 +128,7 @@ Top-level keys:
 | `name` | the mod's name in the spawner's tags, the log and its settings file's title |
 | `version`, `author`, `description` | for players (the loader logs `version`) |
 | `loader` | `"x.y"` or `"x.y.z"`: the oldest loader the mod works with; an older loader skips the mod and tells the player once |
+| `game` | (2.0.4) `["9b728dc85f75", ...]`, one line: the game builds the mod is made for (full ids or their first 7+ digits, `"any"` = all). On another build the whole mod is skipped and the player told once. Leave it out unless the mod has addresses of its own: then it follows the loader. See [GAME_VERSIONS.md](GAME_VERSIONS.md) |
 | `enabled` | `false`: the mod is not loaded at all (also its DLLs) |
 | `needs` | files that must be there (paths relative to the mod folder, or to `override\` when the mod has one); one missing and the mod's files next to `mod.toml`, site edits and rows are skipped (the log says which file); an `override\` folder and DLLs are not held back by it |
 | `events` | code mods: the events the DLL subscribes to; an event not named by any mod is not hooked |
@@ -215,18 +218,18 @@ stops calling a callback after five faults; the log says so.
 
 ### Notes on screen
 
-When the game starts, the loader puts a note at the top of the screen ("Mod Loader 2.0.3 loaded - 12 mods").
+When the game starts, the loader puts a note at the top of the screen ("Mod Loader 2.0.4 loaded - 12 mods").
 A code mod that shows its own notes at the top uses `ml->Toast`, or starts them at `ml->NoticeBottom()`.
 `version.dll` also exports, for mods without the SDK:
 
 ```c
 float ModLoaderNoticeBottom(void);   // > 0: start your notes at this y (pixels); -1: the loader's note is still
                                      // to come, leave one note's room at the top; 0: the top is free
-const char* ModLoaderVersion(void);  // "2.0.3"
+const char* ModLoaderVersion(void);  // "2.0.4"
 ```
 
 ### Versions
 
 The loader's version is on the first line of `mods\modloader.log`, on the main menu's bottom line ("Mod Loader
-active - v2.0.3 - 12 mods installed") and under `version.dll` > Properties > Details. A `mods\*\loader\version.dll`
+active - v2.0.4 - 12 mods installed") and under `version.dll` > Properties > Details. A `mods\*\loader\version.dll`
 that is newer than the running one replaces it for the next start.

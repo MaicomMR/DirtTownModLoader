@@ -1,5 +1,20 @@
 # Changelog
 
+## 2.0.4 - 2026-12-07
+
+- Works on both Steam branches. Public and staging are the same game build (0.1.0 9b728dc85f75) since 2026-12-07,
+  and the loader now goes by the game's build id, not the branch: no more "switch to staging" message.
+- The loader reads the game's own build id from `dirttown.exe` and the Steam branch from Steam's app manifest, and
+  writes both on line 2 of `mods\modloader.log`.
+- New `mod.toml` line `game = ["9b728dc85f75"]`: the game builds a mod is made for. On any other build the mod is not
+  loaded and the player is told once. Only for mods with their own addresses; mods that use the loader's features
+  leave it out and follow the loader. See docs/GAME_VERSIONS.md.
+- SDK API version 3: `ml->game_id`, `ml->game_version`, `ml->steam_branch` and `ml->engine`, so a code mod can pick
+  its addresses by game build and see whether events are in.
+- On a game build the loader does not know, the message names the build you have and the one the loader is made
+  for, and says what to do.
+- Mods built for 2.0.0 to 2.0.3 work unchanged.
+
 ## 2.0.3 - 2026-12-07
 
 - New for code mods: `HookCall` (SDK API version 2). A mod can ask the loader to hook one call or jmp of the game

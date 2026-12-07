@@ -34,6 +34,8 @@ struct Late { std::string name; int need; std::string text; };
 std::vector<Late> g_late;                                 // mods that need a newer loader
 std::vector<std::string> g_foreign;                       // made for other loaders: "name: why"
 std::vector<std::string> g_broken;                        // zips that could not be used: "name: why"
+std::vector<std::string> g_wrongGame;                     // made for other game versions: "name (made for ...)"
+std::string g_gameId, g_gameNum, g_branch, g_build;
 
 std::string U8(const fs::path& p) { auto u = p.generic_u8string(); return std::string(u.begin(), u.end()); }
 std::string Lower(std::string s) { for (auto& c : s) { c = (char)tolower((unsigned char)c); if (c == '\\') c = '/'; } return s; }
@@ -334,9 +336,125 @@ void Notice(const std::string& key0, const std::string& text) {
     }
 }
 
+// ------------------------------------------------------------------ which game this is
+namespace {
+bool Hex(const char* s, size_t n) {
+    for (size_t i = 0; i < n; i++) if (!((s[i] >= '0' && s[i] <= '9') || (s[i] >= 'a' && s[i] <= 'f'))) return false;
+    return true;
+}
+bool Dotted(const char* s, size_t n) {                    // "0.1.0"
+    int dots = 0;
+    for (size_t i = 0; i < n; i++) { if (s[i] == '.') dots++; else if (s[i] < '0' || s[i] > '9') return false; }
+    return n >= 3 && dots >= 1 && s[0] != '.' && s[n - 1] != '.';
+}
+// The game names its own build in its read-only data: a 12-digit hex id (its source's commit, "9b728dc85f75") next
+// to its version ("0.1.0"), in several places (the menu's corner, --version, the crash report). The id is the
+// 12-hex string that is there most often, and the version is the dotted number right beside one of them.
+void ReadGameId() {
+    auto base = (const uint8_t*)GetModuleHandleW(nullptr);
+    auto nt = (const IMAGE_NT_HEADERS*)(base + ((const IMAGE_DOS_HEADER*)base)->e_lfanew);
+    auto sec = IMAGE_FIRST_SECTION(nt);
+    std::map<std::string, int> seen;
+    std::map<std::string, std::string> beside;
+    for (int i = 0; i < nt->FileHeader.NumberOfSections; i++, sec++) {
+        if ((sec->Characteristics & (IMAGE_SCN_MEM_EXECUTE | IMAGE_SCN_MEM_WRITE)) || !(sec->Characteristics & IMAGE_SCN_CNT_INITIALIZED_DATA)) continue;
+        const char* s = (const char*)base + sec->VirtualAddress;
+        size_t n = sec->Misc.VirtualSize;
+        if (sec->SizeOfRawData < n) n = sec->SizeOfRawData;
+        for (size_t j = 1; j + 13 < n; j++) {
+            if (s[j - 1] != 0 || s[j + 12] != 0 || !Hex(s + j, 12)) continue;
+            std::string id(s + j, 12);
+            seen[id]++;
+            size_t a = j + 13, e = a;                     // the string after it, then the one before it
+            while (e < n && s[e] && e - a < 16) e++;
+            if (e < n && !s[e] && Dotted(s + a, e - a)) beside[id] = std::string(s + a, e - a);
+            if (j >= 2) {
+                size_t b = j - 2;
+                while (b > 0 && s[b - 1] && j - 1 - b < 16) b--;
+                if (Dotted(s + b, j - 1 - b) && !beside.count(id)) beside[id] = std::string(s + b, j - 1 - b);
+            }
+        }
+    }
+    int best = 1;
+    for (auto& [id, c] : seen) if (c > best || (c == best && !g_gameId.empty() && beside.count(id) && !beside.count(g_gameId))) { best = c; g_gameId = id; }
+    if (!g_gameId.empty() && beside.count(g_gameId)) g_gameNum = beside[g_gameId];
+}
+// steamapps\appmanifest_<app>.acf two folders up from the game: the branch the player picked (UserConfig BetaKey;
+// no key = public) and the Steam build id installed
+void ReadSteam(const fs::path& game) {
+    fs::path acf = game.parent_path().parent_path() / "appmanifest_5275590.acf";
+    FILE* f = _wfopen(acf.c_str(), L"rb");
+    if (!f) return;
+    std::string t; char b[4096]; size_t r;
+    while ((r = fread(b, 1, sizeof b, f)) > 0) t.append(b, r);
+    fclose(f);
+    auto val = [&](size_t from, size_t to, const char* key) -> std::string {
+        std::string k = std::string("\"") + key + "\"";
+        size_t i = t.find(k, from);
+        if (i == std::string::npos || i >= to) return "";
+        size_t a = t.find('"', i + k.size()); if (a == std::string::npos) return "";
+        size_t e = t.find('"', a + 1); if (e == std::string::npos) return "";
+        return t.substr(a + 1, e - a - 1);
+    };
+    g_build = val(0, t.size(), "buildid");
+    for (const char* blk : { "UserConfig", "MountedConfig" }) {
+        size_t i = t.find(std::string("\"") + blk + "\"");
+        if (i == std::string::npos) continue;
+        size_t e = t.find('}', i);
+        g_branch = val(i, e == std::string::npos ? t.size() : e, "BetaKey");
+        if (g_branch.empty()) g_branch = "public";
+        break;
+    }
+}
+// game = ["9b728dc85f75", ...] (or one string) in a mod.toml: the game ids it is made for; empty: any
+std::vector<std::string> GameList(const fs::path& toml) {
+    std::vector<std::string> out;
+    std::string v;
+    if (!TopKey(toml, "game", v)) return out;
+    FILE* f = _wfopen(toml.c_str(), L"rb");            // TopKey stops at the first space: read the whole line
+    if (!f) return out;
+    char line[1024];
+    while (fgets(line, sizeof line, f)) {
+        char* s = line;
+        while (*s == ' ' || *s == '\t') s++;
+        if (*s == '[') break;
+        if (strncmp(s, "game", 4) || (s[4] != ' ' && s[4] != '\t' && s[4] != '=')) continue;
+        std::string l = s + 4;
+        size_t eq = l.find('='); if (eq == std::string::npos) continue;
+        bool q = false; std::string cur;
+        for (size_t i = eq + 1; i < l.size(); i++) {
+            char c = l[i];
+            if (c == '"' || c == '\'') { if (q && !cur.empty()) out.push_back(Lower(cur)); cur.clear(); q = !q; continue; }
+            if (!q && c == '#') break;
+            if (q) cur += c;
+        }
+        break;
+    }
+    fclose(f);
+    return out;
+}
+bool GameFits(const std::vector<std::string>& list) {
+    if (list.empty() || g_gameId.empty()) return true;    // not said, or the game's id not found: load it
+    for (auto& g : list) {
+        if (g == "any") return true;
+        if (g.size() >= 7 && g.size() <= g_gameId.size() && !g_gameId.compare(0, g.size(), g)) return true;
+    }
+    return false;
+}
+}  // namespace
+
+const std::string& GameId() { return g_gameId; }
+const std::string& GameNumber() { return g_gameNum; }
+const std::string& SteamBranch() { return g_branch; }
+const std::string& SteamBuild() { return g_build; }
+
 void Prepare(const fs::path& game, const char* loaderVersion, LogFn log) {
     if (log) Log = log;
     g_game = game; g_cache = game / "mods" / ".unpacked";
+    ReadGameId(); ReadSteam(game);
+    Log("game: Dirt Town %s %s, Steam branch %s, Steam build %s", g_gameNum.empty() ? "?" : g_gameNum.c_str(),
+        g_gameId.empty() ? "(its build id was not found)" : g_gameId.c_str(),
+        g_branch.empty() ? "(not from Steam)" : g_branch.c_str(), g_build.empty() ? "?" : g_build.c_str());
     g_mineText = loaderVersion; g_mine = VersionKey(loaderVersion);
     std::error_code ec;
     fs::path root = game / "mods";
@@ -392,6 +510,14 @@ void Prepare(const fs::path& game, const char* loaderVersion, LogFn log) {
             if (TopKey(toml, "loader", v) && VersionKey(v.c_str()) > g_mine) {
                 Log("mod %s%s: needs loader %s or newer (this is %s), not loaded", m.name.c_str(), from.c_str(), v.c_str(), g_mineText.c_str());
                 g_late.push_back({ m.name, VersionKey(v.c_str()), v });
+                continue;
+            }
+            auto games = GameList(toml);
+            if (!GameFits(games)) {
+                std::string l;
+                for (auto& g : games) l += (l.empty() ? "" : ", ") + g;
+                Log("mod %s%s: made for game %s, this is %s: not loaded", m.name.c_str(), from.c_str(), l.c_str(), g_gameId.c_str());
+                g_wrongGame.push_back(m.name + " (made for " + l + ")");
                 continue;
             }
         }
@@ -455,6 +581,15 @@ void Report(int updatedTo) {
         std::string t = "These zips in mods could not be used:\n", key = "broken";
         for (auto& b : g_broken) { t += "\n  - " + b; key += "|" + b; }
         t += "\n\nDownload them again, or unzip them into mods yourself.";
+        Notice(key, t);
+    }
+    if (!g_wrongGame.empty()) {
+        std::string t = "These mods are made for another version of Dirt Town, so they are not loaded:\n", key = "game:" + g_gameId;
+        for (auto& w : g_wrongGame) { t += "\n  - " + w; key += "|" + w; }
+        t += "\n\nYour game is " + (g_gameNum.empty() ? std::string() : g_gameNum + " ") + g_gameId +
+             (g_branch.empty() ? std::string() : " (Steam branch " + g_branch + ")") + ". Wait for an update of the mod, or if "
+             "one of Dirt Town's Steam branches still has the version they are made for, switch to it: right-click Dirt Town > "
+             "Properties > Betas.";
         Notice(key, t);
     }
     std::string now, later, key = "newer";

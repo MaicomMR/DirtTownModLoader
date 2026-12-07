@@ -4,7 +4,7 @@ A code mod is a Windows DLL in a mod's folder. The loader loads it when the game
 it asks for ("events"). The mod never patches the game's code itself: the loader owns every change to the game, so
 two mods can never fight over the same bytes, and when the game updates only the loader has to follow.
 
-Where no event fits, or on a game build the events are not ported to (the public branch), a mod can ask the loader
+Where no event fits, or on a game build the events are not ported to, a mod can ask the loader
 to hook one call of the game for it: [`HookCall`](#hooking-a-call-hookcall) (loader 2.0.3). The loader still writes
 the bytes, checks them first and chains mods that hook the same call.
 
@@ -64,8 +64,10 @@ help = "Folds up the ramps of the nearest lowboy."   # the note above the line i
   installed mod lists (a few are in anyway because the loader uses them itself). An event no mod lists is not
   hooked, and `Subscribe` for it returns 0. Unknown names are logged and skipped.
 - **`[[setting]]`** rows become `mod_configs\<folder>.ini`. See [Settings and keys](#settings-and-keys).
-- A mod with `events` counts as needing the staging build: on any other build the player is told once that its
-  features are off. A mod that only uses `HookCall` needs no `events` line and loads on any build.
+- A mod with `events` counts as needing the loader's game build: on any other build the player is told once that
+  its features are off. A mod that only uses `HookCall` needs no `events` line and loads on any build.
+- **`game`** (loader 2.0.4): the game builds a mod with its own addresses is made for, `game = ["9b728dc85f75"]`.
+  Leave it out when the mod only uses events and the API. See [GAME_VERSIONS.md](GAME_VERSIONS.md).
 
 ## Binding: MLBind
 
@@ -85,10 +87,11 @@ BOOL WINAPI DllMain(HINSTANCE h, DWORD why, LPVOID reserved) {
 
 `MLBind()` (inline in `modloader.h`) finds the `version.dll` in the game's folder by its full path (Windows' own
 `version.dll` is loaded in the process too), and calls its export `ModLoaderApi(ML_API_VERSION)`. It returns the
-loader's `MLApi` table, or null when the game runs without loader 2.0. `ML_API_VERSION` is 2 (loader 2.0.3; 1 was
-2.0.0 to 2.0.2). A newer loader keeps every older version of the table, so a mod built against version 1 keeps
-working. A mod built against version 2 on an older loader gets the version 1 table: check `ml->version >= 2` before
-you use `HookCall`, the members after `MachineName` are not there in version 1.
+loader's `MLApi` table, or null when the game runs without loader 2.0. `ML_API_VERSION` is 3 (loader 2.0.4; 2 was
+2.0.3, 1 was 2.0.0 to 2.0.2). A newer loader keeps every older version of the table, so a mod built against version
+1 keeps working. A mod built against a newer version on an older loader gets the version 1 table: check
+`ml->version >= 2` before you use `HookCall` and `ml->version >= 3` before `game_id`, `game_version`,
+`steam_branch` and `engine`; those members are not there in older tables.
 
 Subscribing from `DllMain` is fine and is what the loader's own mods do. Keep the rest of `DllMain` light.
 
@@ -134,7 +137,7 @@ text (like `snprintf`) and always end `out` with a 0.
 | member | what it does |
 |---|---|
 | `int version` | `ML_API_VERSION` of this table (2) |
-| `const char* loader_version` | `"2.0.3"` |
+| `const char* loader_version` | `"2.0.4"` |
 | `uint8_t* game` | `dirttown.exe`'s base address in memory |
 | `void Log(const char* mod, const char* fmt, ...)` | a line in `mods\modloader.log`: `<mod>: <text>` (printf format, up to 1023 characters) |
 | `int Subscribe(const char* mod, int event, void* fn)` | be called at an event; 1 = done, 0 = not available (see above). Up to 16 subscribers per event |
@@ -152,6 +155,10 @@ text (like `snprintf`) and always end `out` with a 0.
 | `int PlayerPos(uintptr_t site, double xyz[3])` | where you are (seated: the machine's position); 1 = known |
 | `int MachineName(uintptr_t machine, char* out, int n)` | a machine's name, for example `"lowboy_2"`; 0 when it cannot be read |
 | `int HookCall(const char* mod, uint32_t site_rva, uint32_t expected_target_rva, void* fn, void** orig)` | version 2: send one call of the game to `fn`; 1 = hooked. See below |
+| `const char* game_id` | version 3: the game's build id, `"9b728dc85f75"` (`""` not found). Pick your own addresses by it. See [GAME_VERSIONS.md](GAME_VERSIONS.md) |
+| `const char* game_version` | version 3: the game's version, `"0.1.0"` |
+| `const char* steam_branch` | version 3: the Steam branch picked for the game, `"public"` or `"staging"` (`""` not from Steam). For messages only: go by `game_id` |
+| `int engine` | version 3: 1 when the loader's engine changes are in (events fire, mod machines work); 0 on another game build |
 
 `version.dll` also exports two plain functions for mods that do not use the SDK: `float ModLoaderNoticeBottom(void)`
 and `const char* ModLoaderVersion(void)`.
@@ -192,9 +199,10 @@ if (ml->version >= 2)
   where it can, else with the game's other threads held for the moment of the write. Hook in `DllMain` (your DLL
   loads on a loader thread) or later.
 - Hooks stay in until the game closes.
-- You bring the addresses for the build you know. If you support several builds, check the build first (the size of
-  `dirttown.exe`, or bytes you know) and pass that build's addresses.
-- `HookCall` does not need an `events` line in `mod.toml`, and it works on the public branch as well as staging.
+- You bring the addresses for the build you know. If you support several builds, pick them by `ml->game_id` (API
+  version 3, loader 2.0.4) and pass that build's addresses; with `game = [...]` in `mod.toml` the loader does not
+  load your mod on other builds at all. See [GAME_VERSIONS.md](GAME_VERSIONS.md).
+- `HookCall` does not need an `events` line in `mod.toml`, and it works on any game build.
 
 ## Settings and keys
 
@@ -281,8 +289,8 @@ static void OnFrame(uintptr_t site) {
   your windows match the spawner. `paper.h` adds the sheet, title, buttons, rules, gauges and sliders the loader
   and its mods use.
 - While your window wants the mouse, call `ml->FreeMouse(mod, 1)`; call it with 0 when the window closes.
-- `frame` needs the loader's spawner to be on (it is on the staging build unless the game's ImGui is not what the
-  loader expects); `ml->ImGui` returns 0 outside `ML_FRAME`.
+- `frame` needs the loader's spawner to be on (it is on the loader's game build unless the game's ImGui is not what
+  the loader expects); `ml->ImGui` returns 0 outside `ML_FRAME`.
 
 ## Threads, timing and faults
 
@@ -390,7 +398,7 @@ BOOL WINAPI DllMain(HINSTANCE h, DWORD why, LPVOID) {
         ml->KeyName(MOD, "say hello", key, sizeof key);
         ml->Log(MOD, "ready: %s says hello in a site", key[0] ? key : "(no key set)");
     } else
-        ml->Log(MOD, "the tick event is not available (staging branch? events = [\"tick\"] in mod.toml?)");
+        ml->Log(MOD, "the tick event is not available (another game build? events = [\"tick\"] in mod.toml?)");
     return TRUE;
 }
 ```

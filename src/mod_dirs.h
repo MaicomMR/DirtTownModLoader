@@ -7,6 +7,9 @@
 // A mod.toml may say, before its first [table]:
 //   enabled = false       not loaded
 //   loader = "1.9"        the oldest loader it works with: an older loader skips it and says why, once
+//   game = ["9b728dc85f75"]   the game builds it is made for (the id in the game's main menu, 7 or more of its
+//                         digits); on any other build it is not loaded and the player is told, once. Leave it out
+//                         when the mod only needs the loader (files, maps, machines, events): it then follows the loader
 #pragma once
 #include <filesystem>
 #include <string>
@@ -31,6 +34,13 @@ std::string DirA(const char* name);
 // once the loader knows whether it updated itself (updatedTo: that loader's VersionKey, else 0): tells the player
 // about mods made for other loaders and mods that need a newer loader
 void Report(int updatedTo);
+// the game that runs: its own build id ("9b728dc85f75", the 12 hex digits its main menu shows; "" when not found),
+// its version ("0.1.0"), and from Steam the branch picked for it ("public", "staging"; "" not from Steam) and the
+// Steam build id ("27184849"). Read by Prepare.
+const std::string& GameId();
+const std::string& GameNumber();
+const std::string& SteamBranch();
+const std::string& SteamBuild();
 // SHA-256 of a file in hex, "" when it cannot be read
 std::string Sha256File(const std::filesystem::path& p);
 // "1.9.2" -> 10902

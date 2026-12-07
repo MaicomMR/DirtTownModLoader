@@ -447,7 +447,7 @@ struct Pack {
 
 // ================================================================== the mods
 struct CatEntry { std::string name, display, cls, kind, type, carried, group, boxPrefix; bool loose = false; std::string mod, trailer; };
-std::vector<std::string> g_codeMods;                      // mods with events = [...] (engine changes: staging only)
+std::vector<std::string> g_codeMods;                      // mods with events = [...] (engine changes: the loader's build only)
 struct Edit { std::string mod, file; bool hasFind = false, hasRep = false, hasApp = false; std::string find, rep, app, copyFrom, listAdd, shipKind; };
 struct BytePatch { std::string mod; uint64_t va = 0; std::string oldHex, newHex; };
 
@@ -1406,30 +1406,18 @@ uint8_t* PatchImage(uint8_t* ib) {
     return X;
 }
 
-// Not the staging build: the mods' machines and the F10 spawner are off, and in game nothing says so (players
-// press F10 and see nothing). Once per game build, a message box names the mods that need the staging branch and
-// what to do. Which build it is comes from the exe's SHA-256 (worked out on a thread of its own: 30 MB):
-//   the public branch          -> switch to staging
-//   anything else              -> a game update, or a tool that patched dirttown.exe on disk: verify the files
+// The game build the loader's engine changes are for: the game's own build id (its main menu shows it) and the
+// exe's size. Which Steam branch has it does not matter: on 2026-12-07 public and staging are both this build.
+static const char kKitGame[] = "9b728dc85f75";
+
+// Another build: the mods' machines and the F10 spawner are off, and in game nothing says so (players press F10 and
+// see nothing). Once per game build, a message box names the mods that need the loader's engine changes and what
+// to do. The exe's SHA-256 goes to the log (worked out on a thread of its own: 30 MB).
 struct BranchJob { uint64_t size; std::string list; fs::path exe; };
 static DWORD WINAPI BranchCheck(LPVOID p) {
     BranchJob* j = (BranchJob*)p;
-    static const char kPublic[] = "2c00bcf74f0c00ba3afa26fb5290cf8ffe9e77e64d12885ad0e3b2d5cff731ee";   // public branch, Steam build 27140130
-    std::string sha = mods::Sha256File(j->exe), t;
+    std::string sha = mods::Sha256File(j->exe);
     Log("kit: dirttown.exe SHA-256 %s", sha.empty() ? "(not read)" : sha.c_str());
-    if (sha == kPublic)
-        t = "Your Dirt Town is on the public branch, so these mods' machines and the F10 spawner are off:\n\n" + j->list +
-            "\n\nThey are made for the staging branch (0.1.0 9b728dc85f75). To switch: in Steam, right-click Dirt Town > "
-            "Properties > Betas, choose staging, let Steam update the game, then start it again.\n\n"
-            "Map mods and the trainer work on both branches.";
-    else
-        t = "This dirttown.exe is not a build the mod loader knows, so these mods' machines and the F10 spawner are off:\n\n" + j->list +
-            "\n\nEither the game was updated (a loader update will follow), or another mod tool changed dirttown.exe on disk. "
-            "To put the game's own file back: in Steam, right-click Dirt Town > Properties > Installed Files > Verify integrity "
-            "of game files. The loader is made for the staging branch (Properties > Betas > staging).\n\n"
-            "Map mods and the trainer still work.";
-    mods::Notice("build:" + std::to_string(j->size) + ":" + sha.substr(0, 16), t);
-    Log("kit: told the player these mods need the staging build: %s", j->list.c_str());
     delete j;
     return 0;
 }
@@ -1438,12 +1426,23 @@ static void BranchNotice(uint64_t size) {
     for (auto& c : g_cat) if (!c.mod.empty() && std::find(mods.begin(), mods.end(), c.mod) == mods.end()) mods.push_back(c.mod);
     for (auto& c : g_codeMods)                             // code mods' events are engine changes too
         if (std::find(mods.begin(), mods.end(), c) == mods.end()) mods.push_back(c);
-    if (mods.empty()) return;                             // only files and site edits: those work on any build
-    auto* j = new BranchJob{ size, "", {} };
-    for (size_t i = 0; i < mods.size(); i++) j->list += (i ? ", " : "") + mods[i];
     wchar_t exe[MAX_PATH]; GetModuleFileNameW(nullptr, exe, MAX_PATH);
-    j->exe = exe;
-    if (HANDLE h = CreateThread(nullptr, 0, BranchCheck, j, 0, nullptr)) CloseHandle(h); else delete j;
+    if (auto* j = new BranchJob{ size, "", exe }) {
+        if (HANDLE h = CreateThread(nullptr, 0, BranchCheck, j, 0, nullptr)) CloseHandle(h); else delete j;
+    }
+    if (mods.empty()) return;                             // only files and site edits: those work on any build
+    std::string list, id = mods::GameId(), num = mods::GameNumber(), br = mods::SteamBranch();
+    for (size_t i = 0; i < mods.size(); i++) list += (i ? ", " : "") + mods[i];
+    std::string game = (num.empty() ? std::string() : num + " ") + (id.empty() ? std::string("(unknown build)") : id) +
+                       (br.empty() ? std::string() : ", Steam branch " + br);
+    std::string t = "This Dirt Town (" + game + ") is not the build this mod loader " + ModLoaderVersion() +
+        " is made for (" + kKitGame + "), so these mods' machines and the F10 spawner are off:\n\n" + list +
+        "\n\nMost likely the game updated: a loader update will follow. Until then, if one of Dirt Town's Steam branches "
+        "still has " + kKitGame + ", switch to it: right-click Dirt Town > Properties > Betas (public or staging).\n\n"
+        "If no update came, another mod tool may have changed dirttown.exe on disk: Properties > Installed Files > "
+        "Verify integrity of game files puts it back.\n\nMap mods, file mods and the trainer still work.";
+    mods::Notice("build:" + std::to_string(size) + ":" + id, t);
+    Log("kit: told the player these mods need game %s: %s", kKitGame, list.c_str());
 }
 
 void PatchGame(LogFn log) {
@@ -1452,13 +1451,16 @@ void PatchGame(LogFn log) {
     wchar_t exe[MAX_PATH]; GetModuleFileNameW(nullptr, exe, MAX_PATH);
     std::error_code ec;
     uint64_t size = fs::file_size(exe, ec);
-    if (size != kit2::kExeSize) {
-        Log("kit: this dirttown.exe (%llu bytes) is not the build the kit's engine changes are for (9b728dc85f75, %u bytes):"
-            " mod files and site edits are in, machine variants and catalog entries are not", (unsigned long long)size, kit2::kExeSize);
+    const std::string& id = mods::GameId();
+    if (size != kit2::kExeSize || (!id.empty() && id != kKitGame)) {
+        Log("kit: this dirttown.exe (%s, %llu bytes) is not the build the loader's engine changes are for (%s, %u bytes):"
+            " mod files and site edits are in, machine variants, catalog entries and events are not",
+            id.empty() ? "build id not found" : id.c_str(), (unsigned long long)size, kKitGame, kit2::kExeSize);
         BranchNotice(size);
         return;
     }
     PatchImage((uint8_t*)GetModuleHandleW(nullptr));
+    ml::EngineOn();
 }
 
 }  // namespace kit

@@ -10,7 +10,7 @@ first thing you need is to see the game's own files.
 `data.pack`. Python 3.8 or newer, nothing to install.
 
 ```
-python dt_files.py list                          every file (767 on staging 0.1.0 9b728dc85f75)
+python dt_files.py list                          every file (767 in 0.1.0 9b728dc85f75)
 python dt_files.py list machines/hooklift        only paths with this text
 python dt_files.py get machines/hooklift.toml    one file, to .\game_files\machines\hooklift.toml
 python dt_files.py get "machines/*.toml"         every file that matches (* and ? work)
@@ -66,7 +66,7 @@ A mod machine is always a variant of one of these. It drives, digs and tips like
 | `wheeled_crusher`, `screener`, `feeder` | the crushing line | yes |
 | `dirtbike` | dirt bike | yes |
 | `tractor` | farm tractor: the only class that tows trailers. Heavy Haul's road tractor is built on it | no: bring your own model |
-| `medium_loader`, `bandvagn`, `snowmobile` | in the game's files but not sold on staging | no |
+| `medium_loader`, `bandvagn`, `snowmobile` | in the game's files but not sold in the store | no |
 | `tipper` | the hook truck's dump body (an attachment) | yes |
 | `bale_trailer` | flat trailer (lowboy, flatbed and tanker in Heavy Haul) | no: bring your own model |
 | `trailer` | the tipping trailer (file `machines/tipping_trailer.toml`; Heavy Haul's end dump) | no: bring your own model |
@@ -74,7 +74,7 @@ A mod machine is always a variant of one of these. It drives, digs and tips like
 Attachments: `excavator_bucket`, `planing_bucket`, `rock_bucket`, `breaker`, `rock_claw`, `tiltrotator`,
 `loader_planing_bucket`, `loader_rock_bucket`, `large_bucket`, `forks`.
 
-"No" means the class's `.toml` is there but its `.mesh` is not in the staging data, so a variant has to ship its
+"No" means the class's `.toml` is there but its `.mesh` is not in the game's data, so a variant has to ship its
 own model. The loader makes these classes spawnable on every map when a mod row uses them.
 
 ## Engine sounds

@@ -61,8 +61,9 @@ while the game ran).
 
 | what you see | why |
 |---|---|
-| a note says machines are off, or the log says `engine changes NOT applied` | the game is not the build the loader is made for. Machines, the spawner and code mods need the **staging** branch and the loader made for it. After a game update, wait for a loader update |
-| your machine is not in the store | the row has no `price`, or it was skipped (see above), or you are on the public branch |
+| a note says machines are off, or the log says `engine changes NOT applied` | the game is not the build the loader is made for (line 2 of the log says which build you have). Machines, the spawner and code mods need that build. After a game update, wait for a loader update, or switch to a branch that still has the old build. See [GAME_VERSIONS.md](GAME_VERSIONS.md) |
+| a note says a mod is "made for another version of Dirt Town" | its `mod.toml` has a `game = [...]` line without your build: wait for an update of that mod |
+| your machine is not in the store | the row has no `price`, or it was skipped (see above), or the game is not the loader's build |
 | it is in the store but looks and drives like the stock machine | the game did not get your `machines/<class>_<kind>.toml`. Look for its `read` and `override` lines |
 | it has the stock model | the `[mesh] file` in your machine file still names the stock model |
 | it spawns and falls through the ground, flips, or jumps | the spec: a mass, an axle position or `mesh_offset` far from the stock values. Change a few numbers at a time |
@@ -103,4 +104,4 @@ More in [CODE_MODS.md](CODE_MODS.md#threads-timing-and-faults).
 ## Still stuck
 
 Open an [issue](https://github.com/veilednet/DirtTownModLoader/issues) with your `mods\modloader.log`, your
-`mod.toml`, and which branch you are on.
+and your `mod.toml` (the log has your game build and branch).

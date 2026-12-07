@@ -18,6 +18,7 @@ a mod is a folder of files plus a short `mod.toml`. Code is only for new behavio
 | write code: keys, windows, cards, my own logic | [CODE_MODS.md](CODE_MODS.md) |
 | find out why my mod does not show up or work | [TROUBLESHOOTING.md](TROUBLESHOOTING.md) |
 | port a mod made for another loader | [COMPATIBILITY.md](COMPATIBILITY.md) |
+| know which game builds and Steam branches mods work on, or say which ones my mod is for | [GAME_VERSIONS.md](GAME_VERSIONS.md) |
 | know what the loader does inside the game | [HOW_IT_WORKS.md](HOW_IT_WORKS.md) |
 | answers for players | [FAQ.md](FAQ.md) |
 
@@ -53,7 +54,8 @@ More in [tools/README.md](../tools/README.md).
 | **row** (catalog row) | a `[[catalog]]` block in `mod.toml`: one machine, attachment or trailer for the store and the spawner |
 | **row name** | the `name` of a row, also the name of the machines made from it (`lowboy`, `lowboy_2`). It is not a class: when anything asks the game to spawn a mod machine, the kind it asks for is the class (`bale_trailer`) and the row name is the machine's name. The loader's spawner does this for you |
 | **mod id** | your mod's folder name (`my_truck`). It names the settings file `mod_configs\my_truck.ini` and is the name your code uses |
-| **staging** | the game's beta branch. Machines, the spawner and code mods need it; file-only mods and maps work on any branch |
+| **build** (game build) | one exact `dirttown.exe`, named by the 12 hex digits after the game's version: `0.1.0 9b728dc85f75`. Machines, the spawner and code mods' events need the build the loader is made for; file-only mods and maps work on any build. See [GAME_VERSIONS.md](GAME_VERSIONS.md) |
+| **branch** | Steam's `public` or `staging` (the beta). A branch only points to a build: today both point to 0.1.0 9b728dc85f75 |
 | **walk file** | `<model>.walk.toml`: boxes the player stands on and that dirt rests on, made for one exact `.mesh` |
 
 ## The rules that keep every mod working together

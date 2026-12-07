@@ -36,4 +36,4 @@ To remove it, delete `mods\data_mod` (or rename it to `_data_mod`).
   [MAKING_MODS.md](../../docs/MAKING_MODS.md).
 - The picture is 640 x 480, like the game's own store pictures.
 
-This works on both branches of the game: file mods do not need staging.
+This works on any build of the game: file mods do not need the loader's engine changes.

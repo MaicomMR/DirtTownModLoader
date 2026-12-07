@@ -5,7 +5,7 @@ Questions players ask about the Dirt Town Mod Loader. For making mods, see [MAKI
 ## Installing
 
 **What do I download?**
-The loader's zip, `DirtTownModLoader_2.0.3.zip`, from the
+The loader's zip, `DirtTownModLoader_2.0.4.zip`, from the
 [GitHub releases](https://github.com/veilednet/DirtTownModLoader/releases/latest) or its [Nexus Mods page](https://www.nexusmods.com/dirttown/mods/87). Then the mods you want, each as its own zip.
 
 **Where does it go?**
@@ -18,8 +18,8 @@ sits right next to `dirttown.exe`. Not in a sub-folder, not in `mods`.
 it with an older one.
 
 **How do I know it is running?**
-When the game starts, a slip at the top of the screen says "Mod Loader 2.0.3 loaded - N mods", and the main menu's
-bottom line says "Mod Loader active - v2.0.3 - N mods installed" (on the staging branch). On any branch,
+When the game starts, a slip at the top of the screen says "Mod Loader 2.0.4 loaded - N mods", and the main menu's
+bottom line says "Mod Loader active - v2.0.4 - N mods installed". On any game build,
 `Dirt Town\mods\modloader.log` is written at every start.
 
 **How do I install a mod?**
@@ -33,19 +33,20 @@ the newest copy of this loader puts itself back.
 ## Game branch
 
 **Which branch do I need?**
-For machines, trailers and attachments from mods, the F10 spawner and code mods' features: the **staging** branch
-(Steam > right-click Dirt Town > Properties > Betas > staging). Maps and other file mods also work on the public
-branch, and so does the Dirt Town Trainer.
+Either. Public and staging are the same game build since 2026-12-07 (0.1.0 9b728dc85f75), and that is the build the
+loader is made for. The loader goes by the build, not the branch name. More in [GAME_VERSIONS.md](GAME_VERSIONS.md).
 
-**I am on the public branch and F10 does nothing.**
-That is expected: the spawner is one of the staging-only features. The loader shows a message once that says so,
-if a mod you installed needs staging.
+**F10 does nothing.**
+The spawner, like mod machines, needs the game build the loader is made for. On another build the loader shows a
+message once, if a mod you installed needs it. The first lines of `mods\modloader.log` say which build and branch
+you have.
 
 **The game updated and my machines are gone.**
 The machine features are made for one build of the game. When Steam updates it, they switch themselves off (with a
-message) until a loader update for the new build is out. Map and file mods usually keep working. Your saves are fine.
+message) until a loader update for the new build is out. Map and file mods usually keep working. Your saves are fine. If
+one of the branches (public or staging) still has the old build, you can switch to it meanwhile: Properties > Betas.
 
-**The message says dirttown.exe is "not a build the mod loader knows".**
+**The message says this Dirt Town "is not the build this mod loader is made for".**
 Either the game was updated, or another tool changed `dirttown.exe` on disk. To restore the game's own files: Steam >
 right-click Dirt Town > Properties > Installed Files > Verify integrity of game files.
 
@@ -83,7 +84,8 @@ Replace its zip with the new one. If you unzipped it into a folder, replace the 
 **I installed a mod but it doesn't show up.**
 - `version.dll` must be right next to `dirttown.exe`.
 - The mod's zip or folder must be directly in `mods`, and its name must not start with `_` or `.`.
-- Machines need the staging branch.
+- Machines need the game build the loader is made for (the log's second line says which build you have).
+- A mod with a `game = [...]` line loads only on those builds; the log says when it was skipped.
 - If you have the same mod as a folder and as a zip, the folder is used.
 - Open `mods\modloader.log`: it lists every mod folder found, and every mod or row that was skipped, with the reason.
 
@@ -154,5 +156,5 @@ itself. Delete `mods` and `mod_configs` too if you want them gone.
 Open an issue at https://github.com/veilednet/DirtTownModLoader/issues (or post on the Nexus page). Include:
 - `Dirt Town\mods\modloader.log` from a start where the problem happened (it is written fresh at every start, so copy
   it before you start the game again);
-- your branch (public or staging) and the list of mods in `mods`;
+- the list of mods in `mods` (the log already has your game build and branch);
 - what you did and what happened.

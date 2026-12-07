@@ -1,0 +1,137 @@
+// Dirt Town Mod Loader 2.0: what a code mod (a .dll in its mod folder) gets from the loader.
+//
+// The loader owns every change to the game's code. A mod never patches the game itself: it asks for events (the
+// moments it wants to run in) and the loader calls it there. Two mods can then never fight over the same bytes,
+// and when the game updates only the loader has to follow.
+//
+//   1. mod.toml names the events the mod uses, so the loader puts those hooks in at start:
+//          loader = "2.0"
+//          events = ["tick", "frame"]
+//      and the mod's settings, which the loader writes to mod_configs\<mod>.ini for players to edit:
+//          [[setting]]
+//          name = "lowboy ramps up"
+//          default = "PageUp"
+//          help = "Folds up the ramps of the nearest lowboy."
+//   2. In the mod's DLL:
+//          #include "modloader.h"
+//          static const MLApi* ml;
+//          static void OnTick(uintptr_t site) { if (ml->KeyPressed("heavy_haul", "lowboy ramps up")) ...; }
+//          BOOL WINAPI DllMain(HINSTANCE, DWORD why, LPVOID) {
+//              if (why == DLL_PROCESS_ATTACH && (ml = MLBind())) ml->Subscribe("heavy_haul", ML_TICK, (void*)&OnTick);
+//              return TRUE;
+//          }
+//
+// Everything here is plain C so any compiler can use it. Callbacks run on the game's threads: keep them short, and
+// catch your own faults (__try / __except) — the loader guards each call too and turns a mod off after a few faults.
+#pragma once
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define ML_API_VERSION 1                                 // MLApi below; a newer loader keeps every older version
+
+// ---- events (mod.toml events = [...] uses the names in quotes)
+typedef enum MLEvent {
+    ML_TICK = 1,          // "tick"            void (uintptr_t site): once per simulation step (main thread)
+    ML_FRAME,             // "frame"           void (uintptr_t site): once per frame, inside the game's Dear ImGui frame
+    ML_DRAW_ITEM,         // "draw_item"       void (uintptr_t object, uint8_t* item): every draw item, before it is drawn
+                          //                   (item: axes float4 x3 at +0, position double x3 at +0x40, record +0x7A)
+    ML_TRAILER_ITEM,      // "trailer_item"    void (uintptr_t trailer, uint8_t* item): a trailer's draw items
+    ML_TRAILER_MASK,      // "trailer_mask"    uint64_t (uintptr_t trailer, uint32_t body, uint64_t mask): a trailer's
+                          //                   soil mask; return the mask to use (chained through every mod)
+    ML_PHYSICS_STEP,      // "physics_step"    void (uintptr_t physics): just before each physics step (physics thread)
+    ML_MACHINE_PANEL,     // "machine_panel"   void (uintptr_t captures): the machine panel, after its DIFF row: add rows
+                          //                   with the game's row routine (+0xC0 -> the machine, +0xB8 the panel)
+    ML_CAB_SCREEN,        // "cab_screen"      void (uint8_t* screen, void* a, void* b, int after): around the game's
+                          //                   draw of the in-cab screen (after = 0 before it, 1 after it)
+    ML_CAMERA,            // "camera"          void (uintptr_t camera): before the game's camera update
+    ML_EVENT_COUNT
+} MLEvent;
+
+// ---- a card of the loader's paper HUD (bottom centre): what is in reach and its keys. Hand one in every frame
+// (or tick) it should show; it goes away a moment after the last.
+typedef struct MLCard {
+    const char* title;                                    // small caps heading: "Lowboy ramps"
+    const char* state;                                    // a line under it: "Up"
+    int keys;                                             // 0..3
+    const char* key[3];                                   // key chips: "PgUp" (MLApi.KeyName gives a setting's)
+    const char* what[3];                                  // what each does: "Fold them up"
+    const char* hint;                                     // a small line at the bottom, or 0
+} MLCard;
+
+// ---- the game's Dear ImGui (1.92.9 docking), for a mod that draws its own windows in ML_FRAME. Build with the same
+// Dear ImGui and the loader's imconfig (sdk/README), then each frame:
+//     MLImGui g; if (!ml->ImGui(&g)) return;
+//     ImGui::SetCurrentContext((ImGuiContext*)g.context);   (once: ImGui::SetAllocatorFunctions(g.alloc, g.free, g.user))
+typedef struct MLImGui {
+    void* context;                                        // ImGuiContext* (null outside a frame)
+    void* (*alloc)(size_t, void*);
+    void (*free)(void*, void*);
+    void* user;
+    void* font_bold;                                      // ImFont*: the game's Roboto-Bold, -Regular, -Black, CourierPrime
+    void* font_regular;
+    void* font_black;
+    void* font_mono;
+    void* font_mono_bold;
+    float scale;                                          // the paper's scale (1 at 1080 lines)
+} MLImGui;
+
+typedef struct MLApi {
+    int version;                                          // ML_API_VERSION of this table
+    const char* loader_version;                           // "2.0.0"
+    uint8_t* game;                                        // dirttown.exe in memory (its base)
+
+    // write a line to mods\modloader.log: "<mod>: <text>"
+    void (*Log)(const char* mod, const char* fmt, ...);
+    // be called at an event (the mod's mod.toml must list it, or the hook is not in). 0 = not available.
+    int (*Subscribe)(const char* mod, int event, void* fn);
+
+    // mod_configs\<mod>.ini (the [[setting]] list of the mod's mod.toml). Keys: "F10", "Alt+I", "Up or O", "none".
+    int (*KeyHeld)(const char* mod, const char* name);    // down now (and the game's window is in front)
+    int (*KeyPressed)(const char* mod, const char* name); // went down since the last time this mod asked
+    int (*KeyName)(const char* mod, const char* name, char* out, int n);   // as a chip: "PgUp"; "" when off
+    int (*Setting)(const char* mod, const char* name, char* out, int n);   // the text after "=" (the default if unset)
+    int (*SetSetting)(const char* mod, const char* name, const char* value);   // writes it back into the file
+
+    // the paper HUD
+    void (*Card)(const MLCard* card);                     // this frame: a card (see MLCard)
+    void (*Toast)(const char* text);                      // a passing note: a slip at the top for a moment
+    void (*FreeMouse)(const char* mod, int on);           // the mouse is for your window, not the game's camera
+    int (*ImGui)(MLImGui* out);                           // the game's ImGui, in ML_FRAME (0 when there is none)
+    float (*NoticeBottom)(void);                          // where notes at the top of the screen may start (y)
+
+    // the site
+    uintptr_t (*Controlled)(uintptr_t site);              // the machine you drive, or your walker on foot (0: none)
+    int (*PlayerPos)(uintptr_t site, double xyz[3]);      // where you are (seated: the machine's place)
+    int (*MachineName)(uintptr_t machine, char* out, int n);   // "lowboy_2"
+} MLApi;
+
+// version.dll exports this; MLBind below finds it
+typedef const MLApi* (*MLGetApiFn)(int version);
+
+#ifdef __cplusplus
+}  // extern "C"
+#endif
+
+// The loader's table, or null when the game runs without loader 2.0 (then do nothing). Looks the loader up by the
+// full path of the game folder's version.dll: Windows' own version.dll is loaded too.
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+static inline const MLApi* MLBind(void) {
+    wchar_t p[MAX_PATH + 16];
+    DWORD n = GetModuleFileNameW(NULL, p, MAX_PATH);
+    if (!n || n >= MAX_PATH) return 0;
+    while (n && p[n - 1] != L'\\' && p[n - 1] != L'/') n--;
+    const wchar_t* tail = L"version.dll";
+    for (int i = 0; tail[i]; i++) p[n++] = tail[i];
+    p[n] = 0;
+    HMODULE h = GetModuleHandleW(p);
+    MLGetApiFn get = h ? (MLGetApiFn)(void*)GetProcAddress(h, "ModLoaderApi") : 0;
+    return get ? get(ML_API_VERSION) : 0;
+}
+#endif

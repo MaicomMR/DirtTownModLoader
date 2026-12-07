@@ -1,0 +1,11 @@
+# A tiny data mod for the Dirt Town Mod Loader 2.0.
+# Every file next to this mod.toml is handed to the game in place of the game's file with the same path:
+#   ui/machines/dozer.jpg   -> the game's ui/machines/dozer.jpg (the dozer's picture)
+# README.md and this file are never served as game files.
+name = "Data mod example"
+version = "1.0"
+author = "you"
+description = "Replaces the dozer's store picture with a paper card."
+loader = "2.0"
+enabled = true
+needs = ["ui/machines/dozer.jpg"]

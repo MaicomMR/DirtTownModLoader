@@ -1,0 +1,15 @@
+# Hello: the smallest useful code mod for the Dirt Town Mod Loader 2.0.
+# Installed as mods\hello\ with hello.dll next to this file.
+name = "Hello"
+version = "1.0"
+author = "you"
+description = "Press Ctrl+H in a site: a note says where you are."
+loader = "2.0"
+enabled = true
+needs = ["hello.dll"]
+events = ["tick"]
+
+[[setting]]
+name = "say hello"
+default = "Ctrl+H"
+help = "Shows a note with where you are, and a card with this key."

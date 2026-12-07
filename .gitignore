@@ -1,0 +1,16 @@
+# build output
+build/
+examples/*/build/
+examples/*/mod/*.dll
+examples/*/mod/*.lib
+examples/*/mod/*.exp
+# porting scripts (not published)
+port_tools/
+# generated from the Spawn Menu kit: not ours to publish (see README, Building)
+src/kit_dec2.h
+*.obj
+*.pdb
+*.ilk
+*.exp
+*.lib
+*.res

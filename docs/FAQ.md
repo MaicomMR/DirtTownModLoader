@@ -6,7 +6,7 @@ Questions players ask about the Dirt Town Mod Loader. For making mods, see [MAKI
 
 **What do I download?**
 The loader's zip, `DirtTownModLoader_2.0.0.zip`, from the
-[GitHub releases](https://github.com/veilednet/DirtTownModLoader/releases/latest) or its Nexus Mods page. Then the mods you want, each as its own zip.
+[GitHub releases](https://github.com/veilednet/DirtTownModLoader/releases/latest) or its [Nexus Mods page](https://www.nexusmods.com/dirttown/mods/87). Then the mods you want, each as its own zip.
 
 **Where does it go?**
 Unzip it into the game folder (Steam > right-click Dirt Town > Manage > Browse local files), so that `version.dll`

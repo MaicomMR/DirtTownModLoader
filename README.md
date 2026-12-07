@@ -5,7 +5,7 @@ No launcher, no installer, and nothing in the game's own files is changed on dis
 
 Version 2.0.0 - for Dirt Town on Steam (app 5275590), made and tested on the `staging` branch (game build 0.1.0 9b728dc85f75).
 
-[Download (GitHub releases)](https://github.com/veilednet/DirtTownModLoader/releases/latest) -
+[Download (GitHub releases)](https://github.com/veilednet/DirtTownModLoader/releases/latest) - [Nexus page](https://www.nexusmods.com/dirttown/mods/87) -
 [FAQ](docs/FAQ.md) - [Making mods](docs/MAKING_MODS.md) - [Code mods](docs/CODE_MODS.md)
 
 ![Machines from mods built on the loader: the Long-hood dump truck, the Long-hood tractor with its lowboy, and the compact track loader](docs/images/lineup.jpg)
@@ -119,11 +119,11 @@ first and start the game once with the loader still installed, or delete the sit
 ## Works with
 
 The loader is its own download. These mods are built on it; each is one zip of `mods/<folder>/`, carries no
-`version.dll`, and keeps its settings in `mod_configs`.
+`version.dll`, and installs the same way.
 
 | Mod | What it adds | Get it |
 |---|---|---|
-| Long-hood dump truck | A tri-axle dump truck with a front telescopic hoist and its own dump body | `LonghoodDumpTruck_2.0.zip` (Nexus page to come) |
+| Long-hood dump truck | A tri-axle dump truck with a front telescopic hoist and its own dump body | [Nexus 88](https://www.nexusmods.com/dirttown/mods/88) |
 | Heavy Haul | Long-hood tractor, lowboy, flatbed pipe trailer, end dump and water tanker; load straps | [Nexus 79](https://www.nexusmods.com/dirttown/mods/79) |
 | Diesel Smoke | Exhaust smoke from every diesel machine, with a tuning sheet (F11) | [Nexus 76](https://www.nexusmods.com/dirttown/mods/76) |
 | Cab Screen | The cab's grade screen floating on your screen in chase view | [Nexus 82](https://www.nexusmods.com/dirttown/mods/82) |

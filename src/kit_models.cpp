@@ -25,6 +25,7 @@
 #include "kit_models.h"
 #include "kit_water.h"
 #include "ml_api.h"
+#include "kit_stable.h"
 #include "mod_config.h"
 #include <windows.h>
 #include <cmath>
@@ -780,6 +781,7 @@ extern "C" void KitVoice(std::uintptr_t rec, std::uintptr_t audio) {
     __try { kit::models::Voice(rec, audio); } __except (EXCEPTION_EXECUTE_HANDLER) {}
 }
 // just before PhysicsSystem::Update (KitStepThunk, kit_thunks.asm): physics_step
-extern "C" void KitPreStep(std::uintptr_t phys) { if (phys) ml::PhysicsStep(phys); }
+// dt: PhysicsSystem::Update's own (xmm1, kept by the thunk)
+extern "C" void KitPreStep(std::uintptr_t phys, float dt) { if (phys) { kit::stable::Step(phys, dt); ml::PhysicsStep(phys); } }
 // the machine panel after its DIFF row (0x128C4B9, rbx = the HUD lambda's captures): machine_panel
 extern "C" void KitHudRows(std::uintptr_t captures) { ml::MachinePanel(captures); }

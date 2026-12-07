@@ -4,7 +4,7 @@ One small file that loads Dirt Town mods. Maps, new machines and trailers in the
 mods. No launcher, no installer, no mod manager needed and it doesnt change any of the games files. Delete one file
 and the game is back to normal.
 
-Version 2.0.4, made for Dirt Town 0.1.0 9b728dc85f75. That build is on both Steam branches, public and staging, so
+Version 2.0.5, made for Dirt Town 0.1.0 9b728dc85f75. That build is on both Steam branches, public and staging, so
 it works on either one: no need to switch branch. [Game versions](docs/GAME_VERSIONS.md) has the details.
 
 [Download](https://github.com/veilednet/DirtTownModLoader/releases/latest) - [Nexus page](https://www.nexusmods.com/dirttown/mods/87) -
@@ -42,7 +42,7 @@ it, old versions wont work right so uninstall and reinstall everything from scra
 1. Right click Dirt Town > Manage > Browse local files
 2. Unzip the loader into that folder so `version.dll` is right next to `dirttown.exe`
 3. Drop the zips of the mods you want into the `mods` folder
-4. Start the game, a note at the top says Mod Loader 2.0.4 loaded. In a site press F10
+4. Start the game, a note at the top says Mod Loader 2.0.5 loaded. In a site press F10
 
 Public or staging branch, both work.
 

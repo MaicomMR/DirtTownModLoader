@@ -113,6 +113,8 @@ tagline = "Tri-axle dump truck."   # the store's line under the name
 #                               #   voice_spool sets its turbo spool time in seconds
 # dump_only = true              # hook truck: the arm stays locked, the body only tips
 # lift_axle_up = true           # hook truck: starts with its pusher axle raised
+# anti_tip = true               # roll help: hard to tip with a full load (2.0.5)
+# anti_tip_strength = 1         #   1 = normal, up to 3
 
 [[site_edit]]                   # a text edit of a game data file, applied in memory
 file = "props.toml"             # the data path
@@ -150,6 +152,7 @@ Top-level keys:
 | `loose_box`, `box_prefix` | a hook-truck box on its own; see below |
 | `voice`, `voice_turbo`, `voice_gain`, `voice_spool` | another engine sound (an engine of the game's `audio.toml`, for example `hauler`) and its tuning: `voice_turbo` (turbo whistle and intake) and `voice_gain` (loudness) are factors, `voice_spool` is the turbo's spool time in seconds; 0 or missing = as is |
 | `dump_only`, `lift_axle_up` | hook trucks: the arm stays locked and the body only tips; the pusher axle starts raised |
+| `anti_tip`, `anti_tip_strength` | (2.0.5) roll help for heavy machines and trailers. The game's loose load (dirt, gravel, sand ...) is its own simulation and leans on a light bed body with its full weight, which makes a full machine tip on small bumps. With `anti_tip` the bed body carries the load's mass (its weight on the ground stays the same) and the machine, bed and a mounted box are held together against rolling over past a few degrees, back toward the ground's lean only. It fades out past 30 degrees, so a machine driven off an edge still goes over. `anti_tip_strength`: 1 normal, up to 3 |
 
 Limits and rules for rows:
 

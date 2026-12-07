@@ -13,7 +13,7 @@ if not exist build\imgui\imgui_widgets.obj (
 )
 rc /nologo /fo build\version.res src\version.rc || (echo BUILD FAILED & exit /b 1)
 ml64 /nologo /c /Fobuild\kit_thunks.obj src\kit_thunks.asm || (echo BUILD FAILED & exit /b 1)
-cl %FLAGS% /W3 /Fobuild\ src\loader.cpp src\kit.cpp src\kit_water.cpp src\kit_bring.cpp src\kit_models.cpp src\kit_spawner.cpp src\ml_api.cpp src\mod_config.cpp src\kit_board.cpp src\mod_dirs.cpp src\kit_notice.cpp /LD /Fe:build\version.dll ^
+cl %FLAGS% /W3 /Fobuild\ src\loader.cpp src\kit.cpp src\kit_water.cpp src\kit_bring.cpp src\kit_models.cpp src\kit_spawner.cpp src\ml_api.cpp src\mod_config.cpp src\kit_board.cpp src\mod_dirs.cpp src\kit_notice.cpp src\kit_stable.cpp /LD /Fe:build\version.dll ^
   build\kit_thunks.obj build\imgui\imgui.obj build\imgui\imgui_draw.obj build\imgui\imgui_tables.obj build\imgui\imgui_widgets.obj build\version.res /link /DEF:src\version.def user32.lib bcrypt.lib
 if errorlevel 1 (echo BUILD FAILED & exit /b 1)
 echo built build\version.dll

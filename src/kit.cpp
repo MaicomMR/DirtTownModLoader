@@ -27,6 +27,7 @@
 #include "mod_config.h"
 #include "kit_spawner.h"
 #include "kit_notice.h"
+#include "kit_stable.h"
 #include <windows.h>
 #include <algorithm>
 #include <cstdint>
@@ -616,6 +617,7 @@ void LoadMods(const fs::path& game, std::map<std::string, std::string>& over, Lo
                 if (!voice.empty()) kit::models::AddVoice(c.name, voice, num("voice_turbo"), num("voice_gain"), num("voice_spool"));
                 if (flag("dump_only")) kit::models::AddDumpOnly(c.name, flag("lift_axle_up"));
                 if (flag("water_tank")) kit::water::AddTank(c.name);
+                if (flag("anti_tip")) kit::stable::Add(c.name, num("anti_tip_strength"));
                 g_cat.push_back(c); nc++;
             }
         if (auto it = doc.arrays.find("byte_patch"); it != doc.arrays.end())
@@ -1188,6 +1190,7 @@ uint8_t* PatchImage(uint8_t* ib) {
     const uint32_t kSprings = 0xCB6370, kSpringCalls[] = { 0xEE29E8, 0xEE4DF5 }, kDrawCall = 0x211C34, kDrawItem = 0x2BB3C0;
     // the springs hook also runs the code mods' tick (ml_api.cpp)
     kit::models::Init(g_ib, Log);
+    kit::stable::Init(g_ib, Log);
     bool needSprings = ht75 || kit::water::Tanks() || ml::Wants(ML_TICK) || ml::Wants(ML_DRAW_ITEM) || !g_cat.empty();
     bool waterOk = needSprings && Call5Is(kSpringCalls[0], kSprings) && Call5Is(kSpringCalls[1], kSprings) && Call5Is(kDrawCall, kDrawItem) &&
                    kit::water::Init(g_ib, menuOk);
@@ -1288,7 +1291,7 @@ uint8_t* PatchImage(uint8_t* ib) {
             Log("kit: the trailer's draw is not what was expected: no tanker jets, no trailer_item");
     }
     // the physics step: physics_step (load straps add and remove Jolt constraints just before it)
-    if (ml::Wants(ML_PHYSICS_STEP)) {
+    if (ml::Wants(ML_PHYSICS_STEP) || kit::stable::Count()) {
         const uint32_t kStepCall = 0x3065E8, kStep = 0x1745780;
         if (Call5Is(kStepCall, kStep) && BytesAre(kStepCall - 0x15, "c5f810ce4c8b4828488b4838488b40304889442420") &&
             BytesAre(kStep, "4157b8e84200004156415541")) {

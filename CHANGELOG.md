@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.0.5 - 2026-12-07
+
+- Machines and trailers with a full load no longer tip over on small bumps. The game's loose load is its own
+  simulation and leans on the bed with its full weight while the bed body itself is light, so a full dump bed could
+  push its frame over on a small bump of dirt. New `[[catalog]]` key `anti_tip = true`: the bed body carries the
+  load's mass (the weight on the ground stays the same), and the machine with its bed, tailgate and a mounted box is
+  held together against rolling over, more with a heavier load. It only helps back toward the ground's lean and
+  fades out past 30 degrees, so driving off an edge still tips. `anti_tip_strength` (1 to 3) sets how much.
+- Mods built for 2.0.0 to 2.0.4 work unchanged.
+
 ## 2.0.4 - 2026-12-07
 
 - Works on both Steam branches. Public and staging are the same game build (0.1.0 9b728dc85f75) since 2026-12-07,

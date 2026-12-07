@@ -49,7 +49,7 @@ extern "C" std::uint64_t KitTractorDraw(std::uintptr_t machine, std::uint8_t* it
 extern "C" std::uint64_t KitTrailerDraw(std::uintptr_t machine, std::uint8_t* item, std::uint64_t mode, std::uint64_t r9);
 extern "C" void KitHudRows(std::uintptr_t captures);
 extern "C" void KitVoice(std::uintptr_t rec, std::uintptr_t audio);
-extern "C" void KitPreStep(std::uintptr_t phys);
+extern "C" void KitPreStep(std::uintptr_t phys, float dt);
 extern "C" std::uint64_t KitTrailerMask(std::uintptr_t machine, std::uint32_t bodyId);
 extern "C" void KitItemSpy(std::uintptr_t obj, std::uint8_t* item);
 extern "C" std::uint64_t KitCabScreenCall(std::uint8_t* obj, void* a, void* b);

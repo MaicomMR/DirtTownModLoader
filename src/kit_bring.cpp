@@ -29,6 +29,7 @@
 // out 0x30 bytes: four extents, then a vector freed with 0x1B0E4E0(p, size)).
 #include "kit_bring.h"
 #include "kit_models.h"
+#include "kit_stable.h"
 #include <windows.h>
 #include <algorithm>
 #include <cmath>
@@ -270,7 +271,10 @@ void SpawnTrailerBody(uintptr_t s, const char* row, const char* cls) {
 //                                     row's own name as the kind goes as its stock class too (KitSpawnFix, kit.cpp).
 //   ground <x> <z>                    the ground height there
 //   peek <name> <hex offset> [n]      n bytes (up to 64) of the machine object, for tests
-//   bodies <x> <z> <r>                the Jolt bodies there (id, position, motion bytes, bounds)
+//   antitip [on|off|log|set db0 db1 kp amax fade0 fade1|loadk <k>|heavyk <k>|kick <name> <rad/s>]   the roll help
+//                                     (kit_stable.cpp; loadk: how much the load counts, heavyk: the bed's load mass)
+//   antitip fill <name> <material> <m3> [floor top]   the game's bed fill (a trailer's floor and top: its spec's)
+//   antitip where <name>              position, lean, pitch and m3 aboard
 using PlaceAtFn = void (*)(uintptr_t site, uint64_t n, const double* pos, float yaw, void* opt);
 using GroundFn = float (*)(uintptr_t site, float x, float z);
 constexpr uint32_t RVA_PLACEAT = 0xED7E50, RVA_GROUND = 0xC97BB0;
@@ -314,6 +318,7 @@ void RunCmd(uintptr_t s, const char* line) {
     float x = 0, y = 0, z = 0, w = 0;
     if (sscanf_s(line, "%15s", op, (unsigned)sizeof op) != 1 || op[0] == '#') return;
     if (!strcmp(op, "owners")) { OwnersLog(s, UINT64_MAX, nullptr); return; }
+    if (!strcmp(op, "antitip")) { kit::stable::Cmd(s, line); return; }
     if (!strcmp(op, "why")) {                            // the game's checks in its "which is yours" (0xCCDF30), per machine
         const int player = At<int>(s + 0x153B4);
         int* seat = At<int*>(s + 0x153B8);

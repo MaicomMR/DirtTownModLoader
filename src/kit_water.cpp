@@ -27,6 +27,7 @@
 // records (0x2C bytes, part index first) at +0x18/+0x20.
 #include "kit_water.h"
 #include "ml_api.h"
+#include "kit_stable.h"
 #include "kit_spawner.h"
 #include "mod_config.h"
 #include <windows.h>
@@ -337,6 +338,7 @@ void DrawGauge() {
 extern "C" void KitSprings(uintptr_t s) {
     Springs(s);
     if (g_on) TickGuarded(s);
+    kit::stable::Tick(s);                                 // roll help (kit_stable.cpp)
     ml::Tick(s);                                          // code mods' tick (mod.toml events = ["tick"])
 }
 // the trailer draw's items (kit_models.cpp): the tanker's jets

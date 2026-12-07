@@ -20,7 +20,7 @@
   fonts (`ImGui`), `NoticeBottom`, `Controlled`, `PlayerPos`, `MachineName`, `Log`.
 - `sdk/paper.h`: the spawner's paper look for mods' own windows.
 - Every callback is guarded; one that keeps faulting is switched off and logged.
-- Diesel smoke, the lowboy ramps, the end dump, load straps, the cab screen and the track loader's driving are no
+- Diesel smoke, the lowboy ramps, the end dump, load straps and the cab screen are no
   longer built into the loader: each is now its own mod's DLL on these events.
 
 **Settings from mod.toml.**

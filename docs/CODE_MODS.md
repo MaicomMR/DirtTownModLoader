@@ -64,8 +64,8 @@ help = "Folds up the ramps of the nearest lowboy."   # the note above the line i
   installed mod lists (a few are in anyway because the loader uses them itself). An event no mod lists is not
   hooked, and `Subscribe` for it returns 0. Unknown names are logged and skipped.
 - **`[[setting]]`** rows become `mod_configs\<folder>.ini`. See [Settings and keys](#settings-and-keys).
-- A mod with `events` counts as needing the loader's game build: on any other build the player is told once that
-  its features are off. A mod that only uses `HookCall` needs no `events` line and loads on any build.
+- A mod with `events` needs one of the builds the loader knows (9b728dc85f75, d688fe6ae923, 6567e33bb70c): on any
+  other build the player is told once that its features are off. A mod that only uses `HookCall` needs no `events` line and loads on any build.
 - **`game`** (loader 2.0.4): the game builds a mod with its own addresses is made for, `game = ["9b728dc85f75"]`.
   Leave it out when the mod only uses events and the API. See [GAME_VERSIONS.md](GAME_VERSIONS.md).
 
@@ -99,17 +99,20 @@ Subscribing from `DllMain` is fine and is what the loader's own mods do. Keep th
 
 The names in quotes are what `events = [...]` uses. Signatures are exactly as in `modloader.h`:
 
-| event | enum | callback | when, and on which thread |
-|---|---|---|---|
-| `"tick"` | `ML_TICK` | `void (uintptr_t site)` | once per simulation step, main thread, while a site is loaded |
-| `"frame"` | `ML_FRAME` | `void (uintptr_t site)` | once per frame in a site, inside the game's Dear ImGui frame (the HUD): draw your windows here |
-| `"draw_item"` | `ML_DRAW_ITEM` | `void (uintptr_t object, uint8_t* item)` | every draw item, before it is drawn |
-| `"trailer_item"` | `ML_TRAILER_ITEM` | `void (uintptr_t trailer, uint8_t* item)` | a trailer's draw items |
-| `"trailer_mask"` | `ML_TRAILER_MASK` | `uint64_t (uintptr_t trailer, uint32_t body, uint64_t mask)` | a trailer's soil mask; return the mask to use |
-| `"physics_step"` | `ML_PHYSICS_STEP` | `void (uintptr_t physics)` | just before each physics step, physics thread |
-| `"machine_panel"` | `ML_MACHINE_PANEL` | `void (uintptr_t captures)` | the machine panel, after its DIFF row: add rows |
-| `"cab_screen"` | `ML_CAB_SCREEN` | `void (uint8_t* screen, void* a, void* b, int after)` | around the game's draw of the in-cab screen: `after` = 0 before it, 1 after it |
-| `"camera"` | `ML_CAMERA` | `void (uintptr_t camera)` | before the game's camera update |
+| event | enum | callback | when, and on which thread | builds |
+|---|---|---|---|---|
+| `"tick"` | `ML_TICK` | `void (uintptr_t site)` | once per simulation step, main thread, while a site is loaded | all three |
+| `"frame"` | `ML_FRAME` | `void (uintptr_t site)` | once per frame in a site, inside the game's Dear ImGui frame (the HUD): draw your windows here | all three |
+| `"draw_item"` | `ML_DRAW_ITEM` | `void (uintptr_t object, uint8_t* item)` | every draw item, before it is drawn | all three |
+| `"trailer_item"` | `ML_TRAILER_ITEM` | `void (uintptr_t trailer, uint8_t* item)` | a trailer's draw items | 9b728dc85f75 |
+| `"trailer_mask"` | `ML_TRAILER_MASK` | `uint64_t (uintptr_t trailer, uint32_t body, uint64_t mask)` | a trailer's soil mask; return the mask to use | 9b728dc85f75 |
+| `"physics_step"` | `ML_PHYSICS_STEP` | `void (uintptr_t physics)` | just before each physics step, physics thread | 9b728dc85f75 |
+| `"machine_panel"` | `ML_MACHINE_PANEL` | `void (uintptr_t captures)` | the machine panel, after its DIFF row: add rows | 9b728dc85f75 |
+| `"cab_screen"` | `ML_CAB_SCREEN` | `void (uint8_t* screen, void* a, void* b, int after)` | around the game's draw of the in-cab screen: `after` = 0 before it, 1 after it | all three |
+| `"camera"` | `ML_CAMERA` | `void (uintptr_t camera)` | before the game's camera update | all three |
+
+"All three" is 9b728dc85f75, d688fe6ae923 and 0.2.0 6567e33bb70c. On a build where an event is not there,
+`Subscribe` returns 0: check it and leave that feature off.
 
 Details from the header:
 
@@ -136,8 +139,8 @@ text (like `snprintf`) and always end `out` with a 0.
 
 | member | what it does |
 |---|---|
-| `int version` | `ML_API_VERSION` of this table (2) |
-| `const char* loader_version` | `"2.0.4"` |
+| `int version` | `ML_API_VERSION` of this table (3 since loader 2.0.4) |
+| `const char* loader_version` | this loader's version, `"2.2.0"` |
 | `uint8_t* game` | `dirttown.exe`'s base address in memory |
 | `void Log(const char* mod, const char* fmt, ...)` | a line in `mods\modloader.log`: `<mod>: <text>` (printf format, up to 1023 characters) |
 | `int Subscribe(const char* mod, int event, void* fn)` | be called at an event; 1 = done, 0 = not available (see above). Up to 16 subscribers per event |
@@ -153,6 +156,9 @@ text (like `snprintf`) and always end `out` with a 0.
 | `float NoticeBottom(void)` | where notes at the top of the screen may start (y in pixels; -1: the loader's slip is still to come; 0: the top is free) |
 | `uintptr_t Controlled(uintptr_t site)` | the machine you drive, or your figure on foot; 0 when none |
 | `int PlayerPos(uintptr_t site, double xyz[3])` | where you are (seated: the machine's position); 1 = known |
+
+`Controlled` and `PlayerPos` return 0 on a build the loader does not know. On staging a machine bought at the
+forward station is named `delivered_<name>`: allow for that prefix when you match machines by name.
 | `int MachineName(uintptr_t machine, char* out, int n)` | a machine's name, for example `"lowboy_2"`; 0 when it cannot be read |
 | `int HookCall(const char* mod, uint32_t site_rva, uint32_t expected_target_rva, void* fn, void** orig)` | version 2: send one call of the game to `fn`; 1 = hooked. See below |
 | `const char* game_id` | version 3: the game's build id, `"9b728dc85f75"` (`""` not found). Pick your own addresses by it. See [GAME_VERSIONS.md](GAME_VERSIONS.md) |

@@ -30,6 +30,7 @@
 #include "kit_bring.h"
 #include "kit_models.h"
 #include "kit_stable.h"
+#include "ml_api.h"
 #include <windows.h>
 #include <algorithm>
 #include <cmath>
@@ -47,7 +48,9 @@ using std::uintptr_t;
 void NoLog(const char*, ...) {}
 kit::bring::LogFn Log = NoLog;
 uint8_t* g_flag = nullptr;          // read by the two stubs in 0xCB98E0
+uint8_t g_noFlag = 0;               // a build without the kit's place-picker stubs (g_flag points here then)
 bool g_ok = false;
+bool g_lightBuild = false;      // d688fe6ae923 and later: the station's own order and catalog
 
 using FootFn = bool (*)(uintptr_t site, uint64_t n, uint64_t zero, void* out);
 using RingFn = bool (*)(uintptr_t site, void* foot, float x, float z, float yaw, float off, float r0, float rmax, float* ox, float* oz, int check);
@@ -58,35 +61,101 @@ using RotFn = float* (*)(float* out, uintptr_t m);
 using FreeFn = void (*)(void* p, uint64_t size);
 FootFn Foot; RingFn Ring; PutFn Put; SpawnFn Spawn; CentreFn Centre; RotFn Rot; FreeFn Free;
 
-constexpr uint32_t RVA_FOOT = 0xCC5B40, RVA_RING = 0xCC7630, RVA_PUT = 0xCDA8A0, RVA_SPAWN = 0x102DDD0;
-constexpr uint32_t RVA_CENTRE = 0x19FEC60, RVA_ROT = 0x19FED80, RVA_FREE = 0x1B43BE0;
 // the forward station nearest a place, and a free spot beside it (see RestationBody)
 using StationFn = uintptr_t (*)(uintptr_t site, const double* pos, uintptr_t exclude);
 using BesideFn = bool (*)(uintptr_t site, uintptr_t station, void* foot, float* x, float* z, float* yaw);
-constexpr uint32_t RVA_STATION = 0xCC78A0, RVA_BESIDE = 0xCC7DC0;
 StationFn Station = nullptr; BesideFn Beside = nullptr;
 constexpr float kPi = 3.14159265f;
 
 template <class T> T At(uintptr_t a) { return *(const T*)a; }
 struct GStr { const char* p; uint64_t n; };
 
-uint64_t Count(uintptr_t s) { uintptr_t b = At<uintptr_t>(s + 0x14EE0), e = At<uintptr_t>(s + 0x14EE8); return b && e > b ? (e - b) / 8 : 0; }
-uintptr_t Mach(uintptr_t s, uint64_t n) { return n < Count(s) ? At<uintptr_t>(At<uintptr_t>(s + 0x14EE0) + n * 8) : 0; }
+// ---- where a game build keeps what this uses: the site's fields, the machine's heading, the routines (with the bytes
+// each must start with). The comments in this file give the 9b728dc85f75 numbers; d688fe6ae923 (the game's own mods)
+// was mapped with port_tools fnpair/offpair and checked by hand.
+struct Build {
+    const char* id;
+    uint32_t mach, seat, player, walkers, tick, order, avatars, control, reach, owned, state, owner, heading;
+    uint32_t foot, ring, put, spawn, centre, rot, free, station, beside, pickA, pickB, footmode, placeat, ground;
+    uint32_t findmine, sendcheck, sendback, own, setfind, unlink, strdtor, room, ownSetAt, ownCountAt;
+    uint32_t isMach, mineOk, notOther, rowof;             // the "why" test verb (0: not on this build)
+    uint32_t gameOrder, catalog, catStockAt;              // the station's order and its catalog (0: the kit's F6 menu)
+    const char *hFoot, *hRing, *hPut, *hSpawn, *hCentre, *hRot, *hFree, *hStation, *hBeside, *hFootMode, *hPlaceAt, *hGround;
+    const char *hFindMine, *hSendCheck, *hSendBack, *hOwn, *hSetFind, *hUnlink, *hStrDtor, *hRoom, *hOwnSet, *hOwnCount;
+    const char *hOrder, *hCatalog, *hCatStock;
+};
+const Build kPublic = { "9b728dc85f75",
+    0x14EE0, 0x152EC, 0x153B4, 0x14E10, 0x16A58, 0x11330, 0x12010, 0x152F0, 0x133BC, 0x11348, 0x15650, 0x15668, 0xED0,
+    0xCC5B40, 0xCC7630, 0xCDA8A0, 0x102DDD0, 0x19FEC60, 0x19FED80, 0x1B43BE0, 0xCC78A0, 0xCC7DC0, 0xCD83D2, 0xCD8407,
+    0xC94740, 0xED7E50, 0xC97BB0,
+    0xCCDF30, 0x10294F0, 0x1040270, 0xCCB230, 0x12E3EA0, 0x1B35EF0, 0x1AF9CD0, 0x101A8F0, 0xCCB2C9, 0x12FECE9,
+    0xCC20F0, 0xCCD4C0, 0xCC2960, 0xCC9E10,
+    0, 0, 0,
+    "4157415641554154555756534881ec48", "4154555756534881ecb0000000", "555756534881ece8000000",
+    "4157415641554154555756534881ec08", "56534883ec58", "4883ec78", "e9dbffffff", "4154555756534883ec10",
+    "5756534881ecb0000000", "4883ec384989ca83b9f052010002", "4157415641554154555756534881ec78", "c5d857e4448b81182b0000",
+    "4157415641554154555756534883ec58", "534883ec30488b81e84e0100", "555756534883ec484889d7",
+    "4157415641554154555756534881ec28010000", "41554154555756534883ec28488b7110", "534c8b51104c8b49184989cb",
+    "488b014883c1104839c8", "555756534883ec48488b42084889d74889ce", "488dae48130100", "4883ab7013010001",
+    nullptr, nullptr, nullptr };
+const Build kD688 = { "d688fe6ae923",
+    0x15290, 0x1567C, 0x15734, 0x151C0, 0x16EBC, 0x11770, 0x12498, 0x15680, 0x1373C, 0x11788, 0x159D0, 0x159E8, 0xEF0,
+    0xC0C880, 0xC0E0D0, 0xC1E930, 0xF72420, 0x19D4260, 0x19D4380, 0x1B16DE0, 0xC0E340, 0xC0E860, 0xC1CC02, 0xC1CC37,
+    0xBD9200, 0xE2F130, 0xBDC6B0,
+    0xC158B0, 0xF64520, 0xF838F0, 0xC11CB0, 0x11F0C40, 0x1B08AF0, 0x1ACEA50, 0, 0, 0,
+    0, 0xC138C0, 0xC09220, 0xC108F0,
+    0xC73B10, 0x448060, 0x44815C,
+    "4157415641554154555756534881ec38", "4154555756534881ecb0000000", "555756534881ece8000000",
+    "4157415641554154555756534881ec28", "56534883ec58", "4883ec78", "e9dbffffff", "4154555756534883ec10",
+    "5756534881ecb0000000", "4883ec384989ca83b98056010002", "4157415641554154555756534881ec68", "c5d857e4448b81982b0000",
+    "4157415641554154555756534883ec68", "534883ec30488b8198520100", "555756534883ec484889d7",
+    "4157415641554154555756534881ec48010000", "41554154555756534883ec28488b7110", "534c8b51104c8b49184989cb",
+    "488b014883c1104839c8", nullptr, nullptr, nullptr,
+    "555756534883ec684889cb4889d680b970170100", "4157415641554154555756534883ec580fb605", "41b8" };
+// game 0.2.0 (6567e33bb70c, staging 2026-12-08): the site's fields moved +0x60..+0x640 from d688, the send-back
+// was rewritten (same arguments and answers)
+const Build k6567 = { "6567e33bb70c",
+    0x158A0, 0x15C8C, 0x15D54, 0x157D0, 0x174FC, 0x117D0, 0x12888, 0x15C90, 0x13A30, 0x117E8, 0x15FF0, 0x16008, 0xEF0,
+    0xC29140, 0xC2A990, 0xC3C690, 0xF92DF0, 0x1A00AE0, 0x1A00C00, 0x1B444E0, 0xC2AC00, 0xC2B120, 0xC39972, 0xC399A7,
+    0xBF4E80, 0xE85FB0, 0xBF87D0,
+    0xC32170, 0xF8E400, 0xFA4330, 0xC2E570, 0x12150B0, 0x1B363B0, 0x1AFC710, 0, 0, 0,
+    0, 0xC30180, 0xC25B00, 0xC2D1B0,
+    0xC91300, 0x459CE0, 0x459DDC,
+    "4157415641554154555756534881ec38", "4154555756534881ecb0000000", "555756534881ece8000000",
+    "4157415641554154555756534881ec28", "56534883ec58", "4883ec78", "e9dbffffff", "4154555756534883ec10",
+    "5756534881ecb0000000", "4883ec384989ca83b9905c010002", "4157415641554154555756534881ec78020000", "c5d857e4448b81582c0000",
+    "4157415641554154555756534881ec88000000", "534883ec30488b81a8580100", "5756534883ec40c5f8117424304889d7",
+    "4157415641554154555756534881ec48010000", "41554154555756534883ec28488b7110", "534c8b51104c8b49184989cb",
+    "488b014883c1104839c8", nullptr, nullptr, nullptr,
+    "555756534883ec684889cb4889d680b9d0170100", "4157415641554154555756534883ec580fb605", "41b8" };
+const Build* const kLightBuilds[] = { &kD688, &k6567 };   // the game builds with their own mods
+const Build* B = &kPublic;
+uint8_t* g_ib = nullptr;
+bool Is(uint32_t rva, const char* hex) {                  // the bytes at rva are hex (no rva or no hex: false)
+    if (!rva || !hex || !g_ib) return false;
+    for (size_t i = 0; hex[2 * i] && hex[2 * i + 1]; i++) {
+        unsigned v = 0; sscanf_s(hex + 2 * i, "%2x", &v);
+        if (g_ib[rva + i] != (uint8_t)v) return false;
+    }
+    return true;
+}
+
+uint64_t Count(uintptr_t s) { uintptr_t b = At<uintptr_t>(s + B->mach), e = At<uintptr_t>(s + B->mach + 8); return b && e > b ? (e - b) / 8 : 0; }
+uintptr_t Mach(uintptr_t s, uint64_t n) { return n < Count(s) ? At<uintptr_t>(At<uintptr_t>(s + B->mach) + n * 8) : 0; }
 std::string Name(uintptr_t m) {
     GStr g = At<GStr>(m + 8);
     return g.p && g.n < 256 ? std::string(g.p, (size_t)g.n) : std::string();
 }
-uint32_t Tick(uintptr_t s) { return At<uint32_t>(s + 0x16A58); }
+uint32_t Tick(uintptr_t s) { return At<uint32_t>(s + B->tick); }
 // On foot as the game's bring sees it (0xCD1C10 refuses "step out of the seat first" otherwise): a figure in the
 // avatar deque, and 0xC94740 (site) -> true, which is control mode +0x152F0 == 2 with the figure the one controlled.
 // The figure stays in the deque while you sit in a machine, so the deque alone is not enough.
 using FootModeFn = bool (*)(uintptr_t site);
-constexpr uint32_t RVA_FOOTMODE = 0xC94740;
 FootModeFn FootMode = nullptr;
 bool OnFoot(uintptr_t s) {
-    uintptr_t d = At<uintptr_t>(s + 0x12010);
+    uintptr_t d = At<uintptr_t>(s + B->avatars);
     if (!d || At<uintptr_t>(d + 0x10) == At<uintptr_t>(d + 0x30)) return false;
-    return FootMode ? FootMode(s) : At<int32_t>(s + 0x152F0) == 2;
+    return FootMode ? FootMode(s) : At<int32_t>(s + B->control) == 2;
 }
 
 struct Footprint {                  // what 0xCA7D40 fills in
@@ -104,16 +173,16 @@ struct Ref { uint64_t n = 0; uintptr_t m = 0; double x = 0, z = 0; float yaw = 0
 bool GetRef(uintptr_t s, Ref& r) {
     uint64_t cnt = Count(s);
     if (OnFoot(s)) {
-        int64_t n = (int64_t)At<int32_t>(s + 0x153B4) + At<int64_t>(s + 0x14E10);
+        int64_t n = (int64_t)At<int32_t>(s + B->player) + At<int64_t>(s + B->walkers);
         uintptr_t m = n >= 0 && (uint64_t)n < cnt ? Mach(s, (uint64_t)n) : 0;
         if (!m) {                                         // the first figure on foot
-            uintptr_t first = At<uintptr_t>(At<uintptr_t>(s + 0x12010) + 0x10);
+            uintptr_t first = At<uintptr_t>(At<uintptr_t>(s + B->avatars) + 0x10);
             for (uint64_t i = 0; i < cnt && !m; i++) if (Mach(s, i) == first) { m = first; n = (int64_t)i; }
         }
         if (!m) return false;
-        r.n = (uint64_t)n; r.m = m; r.seated = false; r.yaw = At<float>(m + 0xED0);
+        r.n = (uint64_t)n; r.m = m; r.seated = false; r.yaw = At<float>(m + B->heading);
     } else {
-        int32_t seat = At<int32_t>(s + 0x152EC);
+        int32_t seat = At<int32_t>(s + B->seat);
         if (seat < 0 || (uint64_t)seat >= cnt || !Mach(s, (uint64_t)seat)) return false;
         r.n = (uint64_t)seat; r.m = Mach(s, r.n); r.seated = true;
         alignas(16) float q[4];
@@ -134,7 +203,7 @@ bool PutNear(uintptr_t s, uint64_t n, const Ref& ref, float& ox, float& oz) {
     if (!GetFoot(s, n, f)) return false;
     float r0 = f.Radius() + 1.5f;                          // as the game's own bring
     if (ref.seated) { Footprint v; if (GetFoot(s, ref.n, v)) r0 += v.Radius(); }
-    float reach = At<float>(s + 0x133BC);
+    float reach = At<float>(s + B->reach);
     if (!(reach >= 5.0f && reach <= 500.0f)) reach = 40.0f;
     float rmax = std::max(reach, r0 + 20.0f);
     float off = ref.seated ? kPi / 2 : 0.0f;               // seated: beside the machine, not in its way
@@ -145,7 +214,7 @@ bool PutNear(uintptr_t s, uint64_t n, const Ref& ref, float& ox, float& oz) {
 
 // a delivery made while seated: the machine comes to the station, then here
 SRWLOCK g_lock = SRWLOCK_INIT;
-struct Pending { bool on = false; std::string row; uint64_t seat = 0; uint32_t until = 0; std::vector<uintptr_t> before; };
+struct Pending { bool on = false; bool seated = true; std::string row; uint64_t seat = 0; uint32_t until = 0; std::vector<uintptr_t> before; };
 Pending g_pend;
 uint32_t g_flagUntil = 0;
 
@@ -159,7 +228,7 @@ bool IsRow(const std::string& nm, const std::string& row) {   // row, or row_<nu
 }
 
 void TickBody(uintptr_t s) {
-    bool underWay = At<uint8_t>(s + 0x11330) != 0;
+    bool underWay = At<uint8_t>(s + B->order) != 0;
     if (*g_flag && (!underWay || (int32_t)(Tick(s) - g_flagUntil) > 0)) *g_flag = 0;
     AcquireSRWLockExclusive(&g_lock);
     Pending p = g_pend;
@@ -168,14 +237,18 @@ void TickBody(uintptr_t s) {
     uint64_t found = UINT64_MAX;
     for (uint64_t i = 0, c = Count(s); i < c; i++) {
         uintptr_t m = Mach(s, i);
-        if (m && !Known(p.before, m) && IsRow(Name(m), p.row)) { found = i; break; }
+        if (!m || Known(p.before, m)) continue;
+        std::string nm = Name(m);
+        if (nm.compare(0, 10, "delivered_") == 0) nm.erase(0, 10);   // the game's station names some deliveries so
+        if (IsRow(nm, p.row)) { found = i; break; }
     }
     bool done = true;
     if (found != UINT64_MAX) {
         Ref ref; float ox = 0, oz = 0;
-        bool ok = GetRef(s, ref) && ref.seated && PutNear(s, found, ref, ox, oz);
-        if (ok) Log("kit: %s put down beside %s at (%.1f, %.1f)", Name(Mach(s, found)).c_str(), Name(ref.m).c_str(), ox, oz);
-        else Log("kit: %s stays at the station: no free spot beside your machine (or you got out)", Name(Mach(s, found)).c_str());
+        bool ok = GetRef(s, ref) && ref.seated == p.seated && PutNear(s, found, ref, ox, oz);
+        if (ok) Log("kit: %s put down %s at (%.1f, %.1f)", Name(Mach(s, found)).c_str(), p.seated ? ("beside " + Name(ref.m)).c_str() : "next to you", ox, oz);
+        else Log("kit: %s stays at the station: no free spot %s", Name(Mach(s, found)).c_str(),
+                 p.seated ? "beside your machine (or you got out)" : "next to you (or you got in a machine)");
     } else if (!underWay || (int32_t)(Tick(s) - p.until) > 0) {
         Log("kit: %s did not come (the order was refused or ended); nothing to put beside your machine", p.row.c_str());
     } else done = false;
@@ -184,18 +257,21 @@ void TickBody(uintptr_t s) {
 
 uint32_t BeforeOrderBody(uintptr_t s, const char* row, uint32_t flags) {
     if ((flags >> 16) & 0xFF) return flags;                // "Spawn at station": the game's way
-    if (OnFoot(s)) {                                       // the game's bring, without the station and delivery area
+    const bool foot = OnFoot(s);
+    if (foot && g_flag != &g_noFlag) {                     // the game's bring, without the station and delivery area
         *g_flag = 1; g_flagUntil = Tick(s) + 60 * 30;
         return flags;
     }
+    // seated, or on foot on a build without the kit's bring flag (staging): to the station, then next to you
     Ref ref;
     if (!GetRef(s, ref)) return flags;                     // the game says why
     Pending p;
-    p.on = true; p.row = row; p.seat = ref.n; p.until = Tick(s) + 60 * 30;
+    p.on = true; p.seated = !foot; p.row = row; p.seat = ref.n; p.until = Tick(s) + 60 * 30;
     for (uint64_t i = 0, c = Count(s); i < c; i++) if (uintptr_t m = Mach(s, i)) p.before.push_back(m);
     AcquireSRWLockExclusive(&g_lock); g_pend = std::move(p); ReleaseSRWLockExclusive(&g_lock);
-    Log("kit: %s ordered from the seat of %s: it comes to the station, then beside you", row, Name(ref.m).c_str());
-    return flags | 0x10000u;                               // to the station
+    if (foot) Log("kit: %s ordered on foot: it comes to the station, then next to you", row);
+    else Log("kit: %s ordered from the seat of %s: it comes to the station, then beside you", row, Name(ref.m).c_str());
+    return foot ? flags : flags | 0x10000u;               // seated: to the station (the game brings only to one on foot)
 }
 
 void SpawnRaw(void* res, uintptr_t s, void* req) {
@@ -277,7 +353,6 @@ void SpawnTrailerBody(uintptr_t s, const char* row, const char* cls) {
 //   antitip where <name>              position, lean, pitch and m3 aboard
 using PlaceAtFn = void (*)(uintptr_t site, uint64_t n, const double* pos, float yaw, void* opt);
 using GroundFn = float (*)(uintptr_t site, float x, float z);
-constexpr uint32_t RVA_PLACEAT = 0xED7E50, RVA_GROUND = 0xC97BB0;
 PlaceAtFn PlaceAt; GroundFn Ground;
 bool g_cmdOk = false;
 uint32_t g_cmdNext = 0;
@@ -304,24 +379,27 @@ void WhyOne(uintptr_t s, uint64_t i, int player, char* row, int* a, int* b, int*
     using P2 = bool (*)(uintptr_t, uint64_t);
     using P3 = bool (*)(uintptr_t, int, uint64_t);
     using Str = const GStr* (*)(uintptr_t, uint64_t);
-    uint8_t* ib = (uint8_t*)GetModuleHandleW(nullptr);
-    __try { *a = ((P2)(ib + 0xCC20F0))(s, i); } __except (EXCEPTION_EXECUTE_HANDLER) {}
-    __try {
-        const GStr* g = ((Str)(ib + 0xCC9E10))(s, i);
+    uint8_t* ib = g_ib;
+    if (B->isMach) __try { *a = ((P2)(ib + B->isMach))(s, i); } __except (EXCEPTION_EXECUTE_HANDLER) {}
+    if (B->rowof) __try {
+        const GStr* g = ((Str)(ib + B->rowof))(s, i);
         if (g && g->n < 63) { memcpy(row, g->p, g->n); row[g->n] = 0; }
     } __except (EXCEPTION_EXECUTE_HANDLER) {}
-    __try { *b = ((P3)(ib + 0xCCD4C0))(s, player, i); } __except (EXCEPTION_EXECUTE_HANDLER) {}
-    __try { *d = ((P3)(ib + 0xCC2960))(s, player, i); } __except (EXCEPTION_EXECUTE_HANDLER) {}
+    if (B->mineOk) __try { *b = ((P3)(ib + B->mineOk))(s, player, i); } __except (EXCEPTION_EXECUTE_HANDLER) {}
+    if (B->notOther) __try { *d = ((P3)(ib + B->notOther))(s, player, i); } __except (EXCEPTION_EXECUTE_HANDLER) {}
 }
 void RunCmd(uintptr_t s, const char* line) {
     char op[16] = "", a[64] = "", b[64] = "";
     float x = 0, y = 0, z = 0, w = 0;
     if (sscanf_s(line, "%15s", op, (unsigned)sizeof op) != 1 || op[0] == '#') return;
     if (!strcmp(op, "owners")) { OwnersLog(s, UINT64_MAX, nullptr); return; }
-    if (!strcmp(op, "antitip")) { kit::stable::Cmd(s, line); return; }
+    if (!strcmp(op, "antitip")) {                         // the kit's roll help: 9b728dc85f75 only
+        if (B == &kPublic) kit::stable::Cmd(s, line); else Log("cmd: antitip is not on game %s", B->id);
+        return;
+    }
     if (!strcmp(op, "why")) {                            // the game's checks in its "which is yours" (0xCCDF30), per machine
-        const int player = At<int>(s + 0x153B4);
-        int* seat = At<int*>(s + 0x153B8);
+        const int player = At<int>(s + B->player);
+        int* seat = At<int*>(s + B->player + 4);
         for (uint64_t i = 0, c = Count(s); i < c; i++) {
             uintptr_t m = Mach(s, i); if (!m) continue;
             int a = -1, b = -1, d = -1; char r[64] = "?";
@@ -332,7 +410,7 @@ void RunCmd(uintptr_t s, const char* line) {
         return;
     }
     if (!strcmp(op, "dump")) {
-        Log("cmd: dump, tick %u, seat %d, %llu machines", Tick(s), At<int32_t>(s + 0x152EC), (unsigned long long)Count(s));
+        Log("cmd: dump, tick %u, seat %d, %llu machines", Tick(s), At<int32_t>(s + B->seat), (unsigned long long)Count(s));
         for (uint64_t i = 0, c = Count(s); i < c; i++) {
             uintptr_t m = Mach(s, i); if (!m) continue;
             std::string nm; char nb[64] = "?";
@@ -402,7 +480,6 @@ void CmdTick(uintptr_t s) {
 // The spawn's room check 0x101A8F0 (site, const string& kind) -> "this site has no room for another bucket" (bed,
 // hopper) or null: a site holds 16 buckets and beds (loaders, excavators, trucks, tippers, trailers, hoppers).
 using RoomFn = const char* (*)(uintptr_t site, const GStr* kind);
-constexpr uint32_t RVA_ROOM = 0x101A8F0;
 RoomFn Room = nullptr;
 const char* RoomSafe(uintptr_t s, const char* cls) {
     if (!Room || !cls || !*cls) return nullptr;
@@ -437,10 +514,25 @@ bool OnAMachine(uintptr_t s, uintptr_t m) {
 }
 // An order that brought nothing. kind 0 a machine, 1 an attachment (the game keeps one of each of yours: when yours
 // is out on the site, bring that one to you), 2 a trailer or loose box (any number).
+// d688fe6ae923: rows the station lists that the game itself never spawns ("this machine cannot be spawned" in its log)
+bool GameNeverSpawns(const char* row) {
+    static const char* const k[] = { "bandvagn", "trailer", "bucket", "plow", "forks", "jib" };
+    if (!g_lightBuild || !row) return false;
+    for (const char* r : k) if (!strcmp(row, r)) return true;
+    return false;
+}
 void NothingBody(uintptr_t s, const char* row, const char* cls, int kind, char* out, size_t n) {
+    if (GameNeverSpawns(row)) { snprintf(out, n, "the game cannot spawn this one on this build (only buy or find it)"); return; }
     if (RoomSafe(s, cls)) { snprintf(out, n, "no room, the site has its 16 buckets and beds"); return; }
+    // seated: the game sends nothing to you in a machine ("step out of the seat first", only in its log)
+    if (!OnFoot(s) && (kind == 2 || FindOwned(s, row) == UINT64_MAX)) { Ref r; if (GetRef(s, r) && r.seated) { snprintf(out, n, "get out of the machine first (the game only brings it to you on foot)"); return; } }
     if (kind == 2) return;
     uint64_t i = FindOwned(s, row);
+    if (i == UINT64_MAX && OnFoot(s) && ByName(s, row) != UINT64_MAX) {
+        // the game hands over the site's own one of the row instead of sending another ("found: ... quietly")
+        snprintf(out, n, "the site's own one is here already: the game sends no second one");
+        return;
+    }
     if (i == UINT64_MAX) {
         // seated, the order goes through the forward station; a site without one needs you on foot
         alignas(32) double at[4] = {};
@@ -504,14 +596,13 @@ int RestationBody(uintptr_t s, const char* row, const char* cls, int kind, char*
 using FindMineFn = int (*)(uintptr_t site, int player, const GStr* row);
 using SendCheckFn = const char* (*)(uintptr_t site, int player, int machine);
 using SendBackFn = int (*)(uintptr_t site, const GStr* row, void* why);
-constexpr uint32_t RVA_FINDMINE = 0xCCDF30, RVA_SENDCHECK = 0x10294F0, RVA_SENDBACK = 0x1040270;
 FindMineFn FindMine = nullptr; SendCheckFn SendCheck = nullptr; SendBackFn SendBackGame = nullptr;
 bool IsOwned(uintptr_t s, const char* row);
 bool Claim(uintptr_t s, uint64_t i);
 void OwnersLog(uintptr_t s, uint64_t i, const char* row);
 bool SendBackBody(uintptr_t s, const char* row, char* out, size_t n) {
     GStr g{ row, strlen(row) };
-    int player = At<int>(s + 0x153B4);
+    int player = At<int>(s + B->player);
     int i = FindMine(s, player, &g);
     if (i < 0 && IsOwned(s, row)) {                      // yours, spawned without the game's owner bytes: claim it
         uint64_t k = FindOwned(s, row);
@@ -594,7 +685,8 @@ int SeatedBody(uintptr_t s, const char* row, const char* cls, int kind, char* ma
     if (OnFoot(s)) return 0;
     Ref ref;
     if (!GetRef(s, ref) || !ref.seated) return 0;
-    uint64_t i = FindOwned(s, row);
+    // a trailer: any number of them, so always a new one (the game's order would send a new one too)
+    uint64_t i = kind == 2 ? UINT64_MAX : FindOwned(s, row);
     if (i != UINT64_MAX) {
         uintptr_t m = Mach(s, i);
         if (ref.n == i) { snprintf(out, n, "you are in it"); return -1; }
@@ -619,10 +711,8 @@ using OwnFn = void (*)(uintptr_t site, const GStr* row, bool announce, int playe
 using SetFindFn = uintptr_t (*)(uintptr_t set, const char* p, uint64_t n);
 using UnlinkFn = uintptr_t (*)(uintptr_t node, uintptr_t header);
 using StrDtorFn = void (*)(uintptr_t str);
-constexpr uint32_t RVA_OWN = 0xCCB230, RVA_SETFIND = 0x12E3EA0, RVA_UNLINK = 0x1B35EF0, RVA_STRDTOR = 0x1AF9CD0;
-constexpr uintptr_t O_OWNED = 0x11348;
 OwnFn OwnGame = nullptr; SetFindFn SetFind = nullptr; UnlinkFn Unlink = nullptr; StrDtorFn StrDtor = nullptr;
-bool IsOwned(uintptr_t s, const char* row) { return SetFind(s + O_OWNED, row, strlen(row)) != s + O_OWNED + 8; }
+bool IsOwned(uintptr_t s, const char* row) { return SetFind(s + B->owned, row, strlen(row)) != s + B->owned + 8; }
 bool OwnBody(uintptr_t s, const char* row) {
     if (IsOwned(s, row)) return true;
     GStr g{ row, strlen(row) };
@@ -632,12 +722,12 @@ bool OwnBody(uintptr_t s, const char* row) {
     return ok;
 }
 bool Unown(uintptr_t s, const char* row) {
-    const uintptr_t head = s + O_OWNED + 8, node = SetFind(s + O_OWNED, row, strlen(row));
+    const uintptr_t head = s + B->owned + 8, node = SetFind(s + B->owned, row, strlen(row));
     if (node == head || !node) return false;
     uintptr_t z = Unlink(node, head);
     StrDtor(z + 0x20);
     Free((void*)z, 0x40);
-    *(uint64_t*)(s + O_OWNED + 0x28) -= 1;
+    *(uint64_t*)(s + B->owned + 0x28) -= 1;
     return true;
 }
 // A machine the game counts as yours on the site: per machine index, state [site+0x15650][i] == 2 and owner
@@ -645,9 +735,9 @@ bool Unown(uintptr_t s, const char* row) {
 // the state from its order, 0x1029EF0 the owner). The kit's spawns of mods' rows come without them, so the game's
 // send-back (and the board) did not see them as yours: Claim sets both (in bounds of the two byte vectors).
 bool Claim(uintptr_t s, uint64_t i) {
-    const int player = At<int>(s + 0x153B4);
-    uint8_t *st = At<uint8_t*>(s + 0x15650), *ste = At<uint8_t*>(s + 0x15658);
-    uint8_t *ow = At<uint8_t*>(s + 0x15668), *owe = At<uint8_t*>(s + 0x15670);
+    const int player = At<int>(s + B->player);
+    uint8_t *st = At<uint8_t*>(s + B->state), *ste = At<uint8_t*>(s + B->state + 8);
+    uint8_t *ow = At<uint8_t*>(s + B->owner), *owe = At<uint8_t*>(s + B->owner + 8);
     if (!st || !ow || ste < st || owe < ow || i >= (uint64_t)(ste - st) || i >= (uint64_t)(owe - ow) || player < 0 || player > 250) {
         Log("kit: machine %llu (%s) not claimed: state bytes %lld, owner bytes %lld, player %d", (unsigned long long)i,
             Name(Mach(s, i)).c_str(), st ? (long long)(ste - st) : -1, ow ? (long long)(owe - ow) : -1, player);
@@ -680,18 +770,18 @@ void SweepBody(uintptr_t s) {
     const uint32_t t = Tick(s);
     if ((uint32_t)(t - g_sweepAt) < 600) return;          // (a site loaded at an earlier tick sweeps at once)
     g_sweepAt = t;
-    const int player = At<int>(s + 0x153B4);
-    uint8_t *st = At<uint8_t*>(s + 0x15650), *ste = At<uint8_t*>(s + 0x15658);
-    uint8_t *ow = At<uint8_t*>(s + 0x15668), *owe = At<uint8_t*>(s + 0x15670);
+    const int player = At<int>(s + B->player);
+    uint8_t *st = At<uint8_t*>(s + B->state), *ste = At<uint8_t*>(s + B->state + 8);
+    uint8_t *ow = At<uint8_t*>(s + B->owner), *owe = At<uint8_t*>(s + B->owner + 8);
     if (!st || !ow || ste < st || owe < ow || player < 0 || player > 250) return;
     const uint64_t c = std::min<uint64_t>(Count(s), (uint64_t)std::min(ste - st, owe - ow));
     for (uint64_t i = 0; i < c; i++) if (st[i] == 2 && ow[i] == (uint8_t)(player + 1) && Mach(s, i)) Claim(s, i);
 }
 // what the game's ownership bytes say, for a send-back that found none of yours (and the "owners" test verb)
 void OwnersLog(uintptr_t s, uint64_t k, const char* row) {
-    const int player = At<int>(s + 0x153B4);
-    uint8_t *st = At<uint8_t*>(s + 0x15650), *ste = At<uint8_t*>(s + 0x15658);
-    uint8_t *ow = At<uint8_t*>(s + 0x15668), *owe = At<uint8_t*>(s + 0x15670);
+    const int player = At<int>(s + B->player);
+    uint8_t *st = At<uint8_t*>(s + B->state), *ste = At<uint8_t*>(s + B->state + 8);
+    uint8_t *ow = At<uint8_t*>(s + B->owner), *owe = At<uint8_t*>(s + B->owner + 8);
     long long ns = st ? (long long)(ste - st) : -1, no = ow ? (long long)(owe - ow) : -1;
     Log("kit: owners for %s: player %d, %llu machines, state bytes %lld, owner bytes %lld, machine %lld", row ? row : "-",
         player, (unsigned long long)Count(s), ns, no, k == UINT64_MAX ? -1LL : (long long)k);
@@ -704,11 +794,18 @@ void OwnersLog(uintptr_t s, uint64_t k, const char* row) {
 // the spawner's Remove: yours of this row on the site goes back (the game's send-back), then the row is no longer
 // yours (off the board; the site's next save keeps it so). One spawned before it was yours is made yours first, so
 // the game sends it back.
+// a machine Remove sent off the site: the game takes yours away at once, but the site's own (the ones a site starts
+// with) it puts back at once as a new machine of the same name (d688: "remove: compactor, the site's own, away", and
+// the board still lists it on the site). So it is looked for by name, not by pointer: there right after the send-back,
+// or back within a few seconds, means it stays (a passing note says so)
+struct RemoveCheck { bool on = false; std::string name, row; uint32_t until = 0; };
+RemoveCheck g_rm;
+bool OnSite(uintptr_t s, const std::string& name) { return !name.empty() && ByName(s, name.c_str()) != UINT64_MAX; }
 bool RemoveBody(uintptr_t s, const char* row, char* out, size_t n) {
     GStr g{ row, strlen(row) };
-    const int player = At<int>(s + 0x153B4);
+    const int player = At<int>(s + B->player);
     const bool was = IsOwned(s, row);
-    bool tmp = false;
+    bool tmp = false, still = false;
     int i = FindMine(s, player, &g);
     if (i < 0) {                                         // one spawned before the spawner made them yours
         uint64_t k = FindOwned(s, row);
@@ -723,17 +820,47 @@ bool RemoveBody(uintptr_t s, const char* row, char* out, size_t n) {
         Ref ref;
         if (GetRef(s, ref) && ref.seated && ref.n == (uint64_t)i) { undo(); snprintf(out, n, "get out of it first"); return false; }
         if (const char* why = SendCheck(s, player, i)) { undo(); snprintf(out, n, "not removed: %s", why); return false; }
-        std::string nm = Name(Mach(s, (uint64_t)i));
+        uintptr_t mp = Mach(s, (uint64_t)i);
+        std::string nm = Name(mp);
         int r = SendBackGame(s, &g, nullptr);
         if (r == -2) { snprintf(out, n, "asked the host to send it back (only the host can remove machines)"); return false; }
         if (r < 0) { undo(); snprintf(out, n, "the game would not take it off the site"); return false; }
         Log("kit: %s (%s) sent back to be removed", nm.c_str(), row);
+        still = OnSite(s, nm);
+        if (still) Log("kit: %s stayed on the site after Remove: the game keeps the site's own machines (only no longer yours)", nm.c_str());
+        else { g_rm.on = true; g_rm.name = nm; g_rm.row = row; g_rm.until = Tick(s) + 60 * 3; }   // back in a moment?
     }
     bool gone = Unown(s, row);
     if (i < 0 && !gone) { snprintf(out, n, "none on the site and not yours"); return false; }
-    snprintf(out, n, i >= 0 ? "removed: off the site and no longer yours" : "no longer yours (off the board)");
+    snprintf(out, n, i < 0 ? "no longer yours (off the board)" :
+                     still ? "no longer yours, but it stays: the game keeps the machines a site starts with" :
+                             "removed: off the site and no longer yours");
     Log("kit: %s is no longer yours (removed with the spawner)", row);
     return true;
+}
+// the display name of a catalog row ("compactor" -> "Single drum roller")
+std::string DisplayOf(const std::string& row) {
+    const uint8_t* rows = nullptr; uint32_t stock = 0;
+    uint32_t c = kit::bring::Catalog(&rows, &stock);
+    for (uint32_t k = 0; rows && k < c; k++) {
+        const char* nm = *(const char* const*)(rows + k * 0x20);
+        const char* d = *(const char* const*)(rows + k * 0x20 + 8);
+        if (nm && d && row == nm) return d;
+    }
+    return row;
+}
+void RemoveCheckBody(uintptr_t s) {
+    if (!g_rm.on) return;
+    if (!OnSite(s, g_rm.name)) {
+        if ((int32_t)(Tick(s) - g_rm.until) > 0) { Log("kit: %s is off the site", g_rm.name.c_str()); g_rm.on = false; }
+        return;
+    }
+    g_rm.on = false;                                      // back on the site: the game put the site's own back
+    std::string d = DisplayOf(g_rm.row);
+    char t[160];
+    snprintf(t, sizeof t, "%s stays: the game keeps the machines a site starts with (it is no longer yours)", d.c_str());
+    ml::Toast(t);
+    Log("kit: %s stayed on the site after Remove: the game keeps the site's own machines (only no longer yours)", g_rm.row.c_str());
 }
 }  // namespace kbr
 
@@ -783,6 +910,27 @@ bool kit::bring::Remove(std::uintptr_t site, const char* row, char* out, std::si
 std::uint64_t kit::bring::Machines(std::uintptr_t site) {
     if (!kbr::g_ok || !site) return UINT64_MAX;
     __try { return kbr::Count(site); } __except (EXCEPTION_EXECUTE_HANDLER) { return UINT64_MAX; }
+}
+namespace kbr {
+bool NamesBody(uintptr_t s, char* out, size_t n) {
+    size_t at = 0; out[0] = 0;
+    for (uint64_t i = 0, c = Count(s); i < c; i++) {
+        uintptr_t m = Mach(s, i); char nb[64];
+        if (!m || !SafeName(m, nb, sizeof nb)) continue;
+        int w = snprintf(out + at, n - at, "%s\n", nb);
+        if (w < 0 || (size_t)w >= n - at) return false;
+        at += (size_t)w;
+    }
+    return true;
+}
+}
+bool kit::bring::Names(std::uintptr_t site, char* out, std::size_t n) {
+    if (!kbr::g_ok || !site || !out || n < 2) return false;
+    __try { return kbr::NamesBody(site, out, n); } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
+bool kit::bring::OnFoot(std::uintptr_t site) {
+    if (!kbr::g_ok || !site) return false;
+    __try { return kbr::OnFoot(site); } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
 }
 void kit::bring::Nothing(std::uintptr_t site, const char* row, const char* cls, int kind, char* out, std::size_t n) {
     snprintf(out, n, "the game did not send it (its note at the top says why)");
@@ -859,62 +1007,95 @@ bool kit::bring::SetModRows(std::uint8_t* ib, const char* const* rows, std::size
     return true;
 }
 
-bool kit::bring::Init(std::uint8_t* ib, std::uint8_t* flag, LogFn log) {
-    using namespace kbr;
-    kbr::Log = log ? log : NoLog;
-    kbr::g_flag = flag;
-    kbr::Foot = (FootFn)(ib + RVA_FOOT); kbr::Ring = (RingFn)(ib + RVA_RING); kbr::Put = (PutFn)(ib + RVA_PUT);
-    kbr::Spawn = (SpawnFn)(ib + RVA_SPAWN); kbr::Centre = (CentreFn)(ib + RVA_CENTRE); kbr::Rot = (RotFn)(ib + RVA_ROT);
-    kbr::Free = (FreeFn)(ib + RVA_FREE);
-    if (!memcmp(ib + kbr::RVA_FINDMINE, "\x41\x57\x41\x56\x41\x55\x41\x54\x55\x57\x56\x53\x48\x83\xEC\x58", 16) &&
-        !memcmp(ib + kbr::RVA_SENDBACK, "\x55\x57\x56\x53\x48\x83\xEC\x48\x48\x89\xD7", 11) &&
-        !memcmp(ib + kbr::RVA_SENDCHECK, "\x53\x48\x83\xEC\x30\x48\x8B\x81\xE8\x4E\x01\x00", 12)) {
-        kbr::FindMine = (kbr::FindMineFn)(ib + kbr::RVA_FINDMINE); kbr::SendCheck = (kbr::SendCheckFn)(ib + kbr::RVA_SENDCHECK);
-        kbr::SendBackGame = (kbr::SendBackFn)(ib + kbr::RVA_SENDBACK);
-    }
-    if (!memcmp(ib + kbr::RVA_OWN, "\x41\x57\x41\x56\x41\x55\x41\x54\x55\x57\x56\x53\x48\x81\xEC\x28\x01\x00\x00", 19) &&
-        !memcmp(ib + kbr::RVA_SETFIND, "\x41\x55\x41\x54\x55\x57\x56\x53\x48\x83\xEC\x28\x48\x8B\x71\x10", 16) &&
-        !memcmp(ib + kbr::RVA_UNLINK, "\x53\x4C\x8B\x51\x10\x4C\x8B\x49\x18\x49\x89\xCB", 12) &&
-        !memcmp(ib + kbr::RVA_STRDTOR, "\x48\x8B\x01\x48\x83\xC1\x10\x48\x39\xC8", 10) &&
-        !memcmp(ib + 0xCCB2C9, "\x48\x8D\xAE\x48\x13\x01\x00", 7) &&            // the set at site+0x11348
-        !memcmp(ib + 0x12FECE9, "\x48\x83\xAB\x70\x13\x01\x00\x01", 8)) {      // its count at +0x11370
-        kbr::OwnGame = (kbr::OwnFn)(ib + kbr::RVA_OWN); kbr::SetFind = (kbr::SetFindFn)(ib + kbr::RVA_SETFIND);
-        kbr::Unlink = (kbr::UnlinkFn)(ib + kbr::RVA_UNLINK); kbr::StrDtor = (kbr::StrDtorFn)(ib + kbr::RVA_STRDTOR);
+namespace kbr {
+// the station's order (the kit's F6 menu calls it the same way): (site, request) with the row's name at +0x00 (pointer,
+// length), a second string at +0x20 (empty), +0x40 1 = bring, +0x42 1 = to the station; on its way here and now
+using GameOrderFn = void (*)(uintptr_t site, void* req);
+using CatalogFn = void* (*)(void* out);                  // -> { rows, count }: the station's catalog (stock rows, then the mods')
+GameOrderFn GameOrder = nullptr; CatalogFn CatalogGame = nullptr;
+uint32_t g_catStock = 0;
+bool InitWith(uint8_t* ib, uint8_t* flag, kit::bring::LogFn log, const Build& b) {
+    Log = log ? log : NoLog;
+    g_ib = ib; B = &b;
+    g_flag = flag ? flag : &g_noFlag;
+    Foot = (FootFn)(ib + b.foot); Ring = (RingFn)(ib + b.ring); Put = (PutFn)(ib + b.put);
+    Spawn = (SpawnFn)(ib + b.spawn); Centre = (CentreFn)(ib + b.centre); Rot = (RotFn)(ib + b.rot);
+    Free = (FreeFn)(ib + b.free);
+    auto opt = [](uint32_t rva, const char* hex) { return !rva || Is(rva, hex); };   // a check this build does not have
+    if (Is(b.findmine, b.hFindMine) && Is(b.sendback, b.hSendBack) && Is(b.sendcheck, b.hSendCheck)) {
+        FindMine = (FindMineFn)(ib + b.findmine); SendCheck = (SendCheckFn)(ib + b.sendcheck);
+        SendBackGame = (SendBackFn)(ib + b.sendback);
+    } else Log("kit: the game's send-back is not what was expected: the spawner cannot send machines back");
+    if (Is(b.own, b.hOwn) && Is(b.setfind, b.hSetFind) && Is(b.unlink, b.hUnlink) && Is(b.strdtor, b.hStrDtor) &&
+        opt(b.ownSetAt, b.hOwnSet) && opt(b.ownCountAt, b.hOwnCount)) {   // the set at site+owned, its count at +0x28
+        OwnGame = (OwnFn)(ib + b.own); SetFind = (SetFindFn)(ib + b.setfind);
+        Unlink = (UnlinkFn)(ib + b.unlink); StrDtor = (StrDtorFn)(ib + b.strdtor);
     } else
-        kbr::Log("kit: the game's owned list is not what was expected: the spawner cannot make machines yours or remove them");
-    kbr::Room = !memcmp(ib + kbr::RVA_ROOM, "\x55\x57\x56\x53\x48\x83\xEC\x48\x48\x8B\x42\x08\x48\x89\xD7\x48\x89\xCE", 18)
-                ? (kbr::RoomFn)(ib + kbr::RVA_ROOM) : nullptr;
-    struct Head { uint32_t rva; const char* hex; };
-    static const Head heads[] = {           // the routines must be what this was written against
-        { RVA_FOOT, "4157415641554154555756534881ec48" }, { RVA_RING, "4154555756534881ecb0000000" },
-        { RVA_PUT, "555756534881ece8000000" }, { RVA_SPAWN, "4157415641554154555756534881ec08" },
-        { RVA_CENTRE, "56534883ec58" }, { RVA_ROT, "4883ec78" }, { RVA_FREE, "e9dbffffff" } };
-    bool ok = flag != nullptr;
-    for (auto& h : heads) {
-        size_t n = strlen(h.hex) / 2;
-        for (size_t i = 0; ok && i < n; i++) {
-            unsigned v = 0; sscanf_s(h.hex + 2 * i, "%2x", &v);
-            ok = ib[h.rva + i] == (uint8_t)v;
-        }
+        Log("kit: the game's owned list is not what was expected: the spawner cannot make machines yours or remove them");
+    Room = Is(b.room, b.hRoom) ? (RoomFn)(ib + b.room) : nullptr;
+    // the routines must be what this was written against
+    bool ok = Is(b.foot, b.hFoot) && Is(b.ring, b.hRing) && Is(b.put, b.hPut) && Is(b.spawn, b.hSpawn) &&
+              Is(b.centre, b.hCentre) && Is(b.rot, b.hRot) && Is(b.free, b.hFree);
+    g_ok = ok;
+    FootMode = Is(b.footmode, b.hFootMode) ? (FootModeFn)(ib + b.footmode) : nullptr;
+    if (!FootMode) Log("kit: the game's on-foot test is not what was expected: the control mode is read instead");
+    if (ok && Is(b.station, b.hStation) && Is(b.beside, b.hBeside) && Is(b.pickA, "e8") && Is(b.pickB, "e8")) {
+        Station = (StationFn)(ib + b.station); Beside = (BesideFn)(ib + b.beside);
+    } else Log("kit: the game's forward-station place picker is not what was expected: \"At the station\" leaves yours where it is");
+    PlaceAt = (PlaceAtFn)(ib + b.placeat); Ground = (GroundFn)(ib + b.ground);
+    g_cmdOk = ok && Is(b.placeat, b.hPlaceAt) && Is(b.ground, b.hGround);
+    GameOrder = Is(b.gameOrder, b.hOrder) ? (GameOrderFn)(ib + b.gameOrder) : nullptr;
+    // the catalog: built once by the game (its stock rows, then one per mod item); the stock rows' size is the
+    // mov r8d, <bytes> at catStockAt
+    if (Is(b.catalog, b.hCatalog) && Is(b.catStockAt, b.hCatStock)) {
+        CatalogGame = (CatalogFn)(ib + b.catalog);
+        g_catStock = *(const uint32_t*)(ib + b.catStockAt + 2) / 0x20;
     }
-    kbr::g_ok = ok;
-    kbr::FootMode = !memcmp(ib + RVA_FOOTMODE, "\x48\x83\xEC\x38\x49\x89\xCA\x83\xB9\xF0\x52\x01\x00\x02", 14)
-                    ? (FootModeFn)(ib + RVA_FOOTMODE) : nullptr;
-    if (!kbr::FootMode) kbr::Log("kit: the game's on-foot test is not what was expected: control mode +0x152F0 is read instead");
-    if (ok && !memcmp(ib + RVA_STATION, "\x41\x54\x55\x57\x56\x53\x48\x83\xEC\x10", 10) &&
-        !memcmp(ib + RVA_BESIDE, "\x57\x56\x53\x48\x81\xEC\xB0\x00\x00\x00", 10) &&
-        !memcmp(ib + 0xCD83D2, "\xE8", 1) && !memcmp(ib + 0xCD8407, "\xE8", 1)) {
-        kbr::Station = (StationFn)(ib + RVA_STATION); kbr::Beside = (BesideFn)(ib + RVA_BESIDE);
-    } else kbr::Log("kit: the game's forward-station place picker is not what was expected: \"At the station\" leaves yours where it is");
-    kbr::PlaceAt = (PlaceAtFn)(ib + RVA_PLACEAT); kbr::Ground = (GroundFn)(ib + RVA_GROUND);
-    kbr::g_cmdOk = ok && !memcmp(ib + RVA_PLACEAT, "\x41\x57\x41\x56\x41\x55\x41\x54\x55\x57\x56\x53\x48\x81\xEC\x78", 16)
-                   && !memcmp(ib + RVA_GROUND, "\xC5\xD8\x57\xE4\x44\x8B\x81\x18\x2B\x00\x00", 11);
     {
         char exe[MAX_PATH] = ""; GetModuleFileNameA(nullptr, exe, MAX_PATH);
         std::string d = exe; d = d.substr(0, d.find_last_of("\\/") + 1);
-        kbr::g_cmdPath = d + "mods\\kit_cmd.txt";
+        g_cmdPath = d + "mods\\kit_cmd.txt";
     }
     return ok;
+}
+}  // namespace kbr
+
+bool kit::bring::Init(std::uint8_t* ib, std::uint8_t* flag, LogFn log) {
+    return flag != nullptr && kbr::InitWith(ib, flag, log, kbr::kPublic);
+}
+bool kit::bring::InitLight(std::uint8_t* ib, const char* id, LogFn log) {
+    const kbr::Build* bd = nullptr;
+    for (const kbr::Build* x : kbr::kLightBuilds) if (id && !strcmp(id, x->id)) bd = x;
+    if (!bd) return false;
+    bool ok = kbr::InitWith(ib, nullptr, log, *bd);
+    kbr::g_lightBuild = ok;
+    kbr::Log("kit: the spawner's bring, send back and remove on game %s: %s (order %s, catalog %s with %u stock rows, send back %s, owned list %s)",
+             id, ok ? "on" : "OFF", kbr::GameOrder ? "yes" : "no", kbr::CatalogGame ? "yes" : "no", kbr::g_catStock,
+             kbr::SendBackGame ? "yes" : "no", kbr::OwnGame ? "yes" : "no");
+    return ok && kbr::GameOrder && kbr::CatalogGame;
+}
+bool kit::bring::Order(std::uintptr_t site, const char* row, std::uint32_t flags) {
+    if (!kbr::GameOrder || !site || !row) return false;
+    __try {
+        flags = KitBeforeOrder(site, row, flags);         // seated / on foot: as the kit's F6 menu did
+        alignas(16) std::uint8_t req[0x50] = {};
+        *(const char**)(req + 0x00) = row; *(std::uint64_t*)(req + 0x08) = strlen(row);
+        *(std::uint8_t**)(req + 0x20) = req + 0x30;       // the empty second string
+        *(std::uint32_t*)(req + 0x40) = flags;
+        kbr::GameOrder(site, req);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) { kbr::Log("kit: the order of %s failed", row); return false; }
+}
+std::uint32_t kit::bring::Catalog(const std::uint8_t** rows, std::uint32_t* stock) {
+    *rows = nullptr; *stock = 0;
+    if (!kbr::CatalogGame) return 0;
+    __try {
+        struct { const std::uint8_t* p; std::uint64_t n; } span = {};
+        kbr::CatalogGame(&span);
+        if (!span.p || span.n > 4096) return 0;
+        *rows = span.p; *stock = kbr::g_catStock;
+        return (std::uint32_t)span.n;
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return 0; }
 }
 bool kit::bring::Where(std::uintptr_t site, double& x, double& z, std::uintptr_t& driven) {
     if (!kbr::g_ok || !site) return false;
@@ -930,6 +1111,7 @@ void kit::bring::Tick(std::uintptr_t site) {
     __try { kbr::TickBody(site); } __except (EXCEPTION_EXECUTE_HANDLER) {}
     __try { kbr::CmdTick(site); } __except (EXCEPTION_EXECUTE_HANDLER) {}
     __try { kbr::SweepBody(site); } __except (EXCEPTION_EXECUTE_HANDLER) {}
+    __try { kbr::RemoveCheckBody(site); } __except (EXCEPTION_EXECUTE_HANDLER) { kbr::g_rm.on = false; }
 }
 
 extern "C" void KitBringFrame(std::uintptr_t site) {

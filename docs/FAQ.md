@@ -5,7 +5,7 @@ Questions players ask about the Dirt Town Mod Loader. For making mods, see [MAKI
 ## Installing
 
 **What do I download?**
-The loader's zip, `DirtTownModLoader_2.0.4.zip`, from the
+The loader's zip, `DirtTownModLoader_2.2.0.zip`, from the
 [GitHub releases](https://github.com/veilednet/DirtTownModLoader/releases/latest) or its [Nexus Mods page](https://www.nexusmods.com/dirttown/mods/87). Then the mods you want, each as its own zip.
 
 **Where does it go?**
@@ -18,8 +18,8 @@ sits right next to `dirttown.exe`. Not in a sub-folder, not in `mods`.
 it with an older one.
 
 **How do I know it is running?**
-When the game starts, a slip at the top of the screen says "Mod Loader 2.0.4 loaded - N mods", and the main menu's
-bottom line says "Mod Loader active - v2.0.4 - N mods installed". On any game build,
+When the game starts, a slip at the top of the screen says "Mod Loader 2.2.0 loaded - N mods", and the main menu's
+bottom line says "Mod Loader active - v2.2.0 - N mods installed". On any game build,
 `Dirt Town\mods\modloader.log` is written at every start.
 
 **How do I install a mod?**
@@ -33,13 +33,15 @@ the newest copy of this loader puts itself back.
 ## Game branch
 
 **Which branch do I need?**
-Either. Public and staging are the same game build since 2026-12-07 (0.1.0 9b728dc85f75), and that is the build the
-loader is made for. The loader goes by the build, not the branch name. More in [GAME_VERSIONS.md](GAME_VERSIONS.md).
+The loader works on both, but the mods listed in the README are made for staging right now. On 2026-12-08 public is 0.1.0 9b728dc85f75 and staging is 0.2.0 6567e33bb70c (Steam build 27236198). The
+game's own MODS button came with staging 0.1.0 d688fe6ae923 on 2026-12-07. Loader 2.2.0 knows all three. On staging, machines come from the game's own mods
+and the loader does maps, file mods, code mods and the F10 spawner. The loader goes by the build, not the branch
+name. More in [GAME_VERSIONS.md](GAME_VERSIONS.md).
 
 **F10 does nothing.**
-The spawner, like mod machines, needs the game build the loader is made for. On another build the loader shows a
-message once, if a mod you installed needs it. The first lines of `mods\modloader.log` say which build and branch
-you have.
+Press it inside a site (not in the menu). The spawner works on the builds the loader knows (public and staging,
+see above). On another build the loader shows a message once, if a mod you installed needs it. The first lines of
+`mods\modloader.log` say which build and branch you have, and the key is in `mod_configs\mod_loader.ini`.
 
 **The game updated and my machines are gone.**
 The machine features are made for one build of the game. When Steam updates it, they switch themselves off (with a
@@ -55,6 +57,15 @@ right-click Dirt Town > Properties > Installed Files > Verify integrity of game 
 **Where is the spawner?**
 Load a site and press **F10**. Pick a tab (Machines, Attachments, Trailers), pick how it comes (Bring to me, At the
 station), and press Spawn on a row. What you spawn is yours, as if you bought it.
+
+**How do I get rid of a machine I spawned?**
+F10, find its row, press **Remove**. It leaves the site and is no longer yours (also in the save). **Send back** only
+returns it to the depot and keeps it yours. A machine the site started with stays where it is after Remove (the
+game always keeps those), but it is no longer yours; the note at the bottom of the sheet says which happened.
+
+**Bring to me sends nothing while I sit in a machine.**
+On staging the game only brings machines to you on foot. The spawner puts a new one beside the machine you drive
+itself; if it still cannot, the note at the bottom says to get out first. Step out and order again.
 
 **Can I change the F10 key?**
 Yes: `Dirt Town\mod_configs\mod_loader.ini`, line `spawner menu = F10`. Write another key after the `=`, for
@@ -128,14 +139,24 @@ No. Saves stay in your profile's saves folder and the loader does not write to t
 name; if you remove a mod, its machines load as the game class they were built on, and become the mod's machines
 again when the mod is back. Water in a water tank is not saved.
 
+**Can I go back to public after playing on staging?**
+Yes, but a site saved on staging 0.2.0 cannot be opened by the public build (0.1.0) or by the older staging build:
+the game's save format changed in 0.2.0. Before you switch to staging, copy
+`%APPDATA%\Dirt Town\<player id>\sites\` somewhere safe if you want to keep playing those sites on public. The loader
+does not change this either way.
+
 **What happens to a map when I remove its mod?**
 At the next start with the loader, the site files it copied into your profile are removed again, so the site
 leaves your list. Files you changed in the editor are kept, and so are your saves. If you remove the loader first,
 the copied site stays in your list: delete its folder from `%APPDATA%\Dirt Town\<player id>\sites\` yourself.
 
 **Does it work in multiplayer?**
-It was made and tested in single player. If you play together, everyone should run the same loader version and the
-same mods.
+Not tested yet: it is made and tested for single player. On staging, machines are the game's own mods: the game checks
+that every player has the same ones, file for file (its MODS page shows each mod's content code), and refuses a join
+when they differ. Nothing is downloaded for you: every player copies the same mods. The rest of what the loader does (maps, file mods, code mods, the F10 spawner) happens only on your own PC,
+so everyone should have the same loader version and the same mods. Players on staging 0.2.0 can only join others on
+0.2.0. On public (0.1.0 9b728dc85f75) machines from
+`[[catalog]]` rows may not show for the other players.
 
 ## Updating and removing
 
@@ -148,9 +169,14 @@ itself. Delete `mods` and `mod_configs` too if you want them gone.
 
 ## Problems
 
-**The game crashes or something is wrong with a mod.**
-1. Park all mods (`_` in front of each name) and start the game. If it runs, turn them on again one at a time.
-2. Read `Dirt Town\mods\modloader.log`: look for `FAILED`, `skipped`, `CONFLICT` and `not what was expected`.
+**The game does not start, or crashes.**
+1. Before you start the game again, copy `Dirt Town\mods\modloader.log` (every start makes it fresh). Since 2.1.3
+   a crash ends it with a `CRASH:` line that names the file it happened in: a mod's `.dll`, `version.dll` (the
+   loader) or `dirttown.exe` (the game). Send it with your report.
+2. Park all mods (`_` in front of each name) and start the game. If it runs, turn them on again one at a time.
+3. Still nothing: rename `version.dll` to `_version.dll`. If the game then starts, it is the loader: report it with
+   the log. If it does not, it is the game itself (Steam > Verify integrity of game files).
+4. Read the log: look for `FAILED`, `skipped`, `CONFLICT` and `not what was expected`.
 
 **How do I report a bug?**
 Open an issue at https://github.com/veilednet/DirtTownModLoader/issues (or post on the Nexus page). Include:

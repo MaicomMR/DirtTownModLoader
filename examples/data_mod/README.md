@@ -13,7 +13,7 @@ data_mod\
 
 1. Install the Dirt Town Mod Loader (`version.dll` next to `dirttown.exe`).
 2. Copy this `data_mod` folder into `Dirt Town\mods\`, so you have `Dirt Town\mods\data_mod\mod.toml`.
-3. Start the game and open the store: the dozer's picture is a paper card that says "DATA MOD EXAMPLE".
+3. Start the game and open the store (the machine station on staging): the dozer's picture is a paper card that says "DATA MOD EXAMPLE".
 4. `Dirt Town\mods\modloader.log` shows it:
 
    ```

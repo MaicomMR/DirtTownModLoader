@@ -157,15 +157,23 @@ float ApiNoticeBottom() { return ModLoaderNoticeBottom(); }
 
 // ---- the site
 template <class T> T At(std::uintptr_t a) { return *(const T*)a; }
-std::uintptr_t ControlledImpl(std::uintptr_t s) {
-    int seat = At<int>(s + 0x152EC);
-    std::uintptr_t b = At<std::uintptr_t>(s + 0x14EE0), e = At<std::uintptr_t>(s + 0x14EE8);
-    if (seat < 0 || !b || e < b || (e - b) / 8 > 4096 || (std::uint64_t)seat >= (e - b) / 8) return 0;
-    return At<std::uintptr_t>(b + (std::uint64_t)seat * 8);
+// the site's figures for this build (ml::SetSite): the kit build's by default
+struct SiteOffsets { bool known = true; bool light = false; std::uint32_t machines = 0x14EE0, seat = 0x152EC, player = 0x153B4, walkers = 0x14E10; };
+SiteOffsets g_site;
+std::uintptr_t MachineAt(std::uintptr_t s, std::int64_t n) {
+    std::uintptr_t b = At<std::uintptr_t>(s + g_site.machines), e = At<std::uintptr_t>(s + g_site.machines + 8);
+    if (n < 0 || !b || e < b || (e - b) / 8 > 4096 || (std::uint64_t)n >= (e - b) / 8) return 0;
+    return At<std::uintptr_t>(b + (std::uint64_t)n * 8);
 }
+std::uintptr_t ControlledImpl(std::uintptr_t s) { return MachineAt(s, At<int>(s + g_site.seat)); }
 std::uintptr_t ApiControlled(std::uintptr_t s) {
-    if (!s) return 0;
+    if (!s || !g_site.known) return 0;
     __try { return ControlledImpl(s); } __except (EXCEPTION_EXECUTE_HANDLER) { return 0; }
+}
+// the local player's figure on foot (its number in the machine list: the player's plus the first figure's)
+std::uintptr_t WalkerImpl(std::uintptr_t s) { return MachineAt(s, (std::int64_t)At<std::int32_t>(s + g_site.player) + At<std::int64_t>(s + g_site.walkers)); }
+std::uintptr_t ApiWalker(std::uintptr_t s) {
+    __try { return WalkerImpl(s); } __except (EXCEPTION_EXECUTE_HANDLER) { return 0; }
 }
 bool MachPos(std::uintptr_t m, double c3[3]) {             // any machine's position (vtable slot 22)
     alignas(32) double c[4] = {};
@@ -176,8 +184,13 @@ bool MachPos(std::uintptr_t m, double c3[3]) {             // any machine's posi
 }
 int ApiPlayerPos(std::uintptr_t s, double xyz[3]) {
     if (!s || !xyz) return 0;
+    if (!g_site.known) return 0;
     std::uintptr_t m = ApiControlled(s);
     if (m && MachPos(m, xyz)) return 1;                     // seated: the machine; on foot: the figure
+    if (g_site.light) {                                     // a build with only the light hooks: the figure's own position
+        std::uintptr_t w = ApiWalker(s);
+        return w && MachPos(w, xyz) ? 1 : 0;
+    }
     double x = 0, z = 0; std::uintptr_t d = 0;
     if (!kit::bring::Where(s, x, z, d)) return 0;
     xyz[0] = x; xyz[1] = 0; xyz[2] = z;
@@ -353,6 +366,10 @@ void Init(std::uint8_t* game, LogFn log) {
     g_api.steam_branch = mods::SteamBranch().c_str(); g_api.engine = 0;
 }
 void EngineOn() { g_api.engine = 1; }
+void SetSite(bool known, std::uint32_t machines, std::uint32_t seat, std::uint32_t player, std::uint32_t walkers) {
+    g_site.known = known; g_site.light = known;
+    g_site.machines = machines; g_site.seat = seat; g_site.player = player; g_site.walkers = walkers;
+}
 
 void LoaderWrote(const void* at, std::size_t len) {
     std::lock_guard<std::mutex> lk(g_hookLock);
@@ -401,6 +418,7 @@ int Cards(MLCard* out, int max) {
     }
     return n;
 }
+void Toast(const char* t) { ApiToast(t); }
 const char* TakeToast() {
     static char t[128];
     const char* r = nullptr;

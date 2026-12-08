@@ -16,16 +16,19 @@ working mod in 15 minutes, and [README.md](README.md) lists every page. For code
 6. [Attachments and loose boxes](#6-attachments-and-loose-boxes)
 7. [Trailers](#7-trailers)
 8. [Sites (maps)](#8-sites-maps)
+   - [Props: posts, signs, walls and buildings](#props-posts-signs-walls-and-buildings)
 9. [Editing a game file instead of replacing it](#9-editing-a-game-file-instead-of-replacing-it)
 10. [Settings for players](#10-settings-for-players)
 11. [Packing it as a zip](#11-packing-it-as-a-zip)
 12. [Testing](#12-testing)
 13. [Common mistakes](#13-common-mistakes)
+14. [Releasing](#14-releasing)
 
 ## 1. What you need
 
-- Dirt Town on the game build the loader is made for if your mod adds machines (0.1.0 9b728dc85f75: public and
-  staging both have it). Mods that only replace files or add a map work on any build. See [GAME_VERSIONS.md](GAME_VERSIONS.md).
+- Dirt Town on the public build 0.1.0 9b728dc85f75 if your mod adds machines with `[[catalog]]` rows. On staging
+  (d688fe6ae923, 0.2.0 6567e33bb70c) machines are made in the game's own format instead: [OFFICIAL_MODS.md](OFFICIAL_MODS.md).
+  Mods that only replace files, add props or add a map work on any build. See [GAME_VERSIONS.md](GAME_VERSIONS.md).
 - The loader installed: `version.dll` next to `dirttown.exe`.
 - A text editor for `.toml` files, and whatever you use to make meshes and pictures.
 - The game's own files as a reference. They are packed in `data.pack`: copy any of them out with
@@ -129,8 +132,8 @@ price = 185000                  # in the store at this price (leave it out: spaw
 tagline = "Tri-axle dump truck."   # the line under its name in the store
 ```
 
-**c) The store picture**, `ui/machines/hooklift_mytruck.jpg` (640 x 480 like the game's). Without one, the store
-shows the class's picture.
+**c) The store picture**, `ui/machines/hooklift_mytruck.jpg` (640 x 480 like the game's, a baseline JPEG, not a
+progressive one). Without one, the store shows the class's picture.
 
 That is all. With the mod installed:
 
@@ -248,10 +251,103 @@ At start the loader copies the files in `sites\my_map\` into every player profil
 mod replaces the player's copy; a copy the player saved later in the editor is kept. When your mod is removed, the
 unchanged copies are taken out again at the next start. Players' saves are never touched.
 
-Machines for a map: put new machines in `[[catalog]]` rows (step 5), not as rows in the site file. Catalog rows work
-on every map and do not collide with a map's own machines.
+Make the site in the game's own editor (New site on the main menu). The editor saves it to
+`%APPDATA%\Dirt Town\<player id>\sites\<site>\`: copy `<site>.toml` from there into `mods\<mod>\sites\<site>\`
+(and any other file the editor wrote next to it that your site needs). The loader copies only the files directly in
+that folder, not subfolders. A site saved on staging 0.2.0 only opens on 0.2.0 and later.
+
+Machines for a map: put new machines in `[[catalog]]` rows (step 5) on public, or in the game's own format
+([OFFICIAL_MODS.md](OFFICIAL_MODS.md)) on staging, not as rows in the site file. Both work on every map and do not
+collide with a map's own machines.
 
 Cedar Creek is the full example (a site plus its own props).
+
+### Props: posts, signs, walls and buildings
+
+A prop is a coloured box the game stands on the ground: a marker post, a sign, a fence panel, a wall. Props have no
+model of their own, so anything bigger (a shed, a house, a yard) is built from many boxes; Cedar Creek's town is
+about 1,100 prop kinds. (The `.mesh` files in the game's `props/` folder are the player's hand tools, not site props.)
+
+**1. Define the kinds in `props.toml`.** The game's own file has only two, `marker_post` and `sign`, and a
+`[wreck]` table for how knocked-over props behave. Each kind is a `[[prop]]` table:
+
+```toml
+[[prop]]
+name = "my_fence_post"                              # your own prefix, so two mods never collide
+box = [0.07, 1.95, 0.07]                            # width, height, depth in metres; it stands on its base
+cap = 0.05                                          # height of the top band, drawn in the second colour
+colors = [[0.62, 0.64, 0.66], [0.62, 0.64, 0.66]]   # [body r, g, b], [cap r, g, b], 0 to 1
+yield_kn = 40                                       # the push (kN) that knocks it over: 1 for a stake, 40 a fence,
+                                                    #   200000 a wall nothing moves
+solid = 1.0                                         # 1 = a full block; the game's sign is 0.035 (a board on legs)
+# sign = true                                       # drawn as a sign, with the text the site gives it
+```
+
+There are two ways to get your kinds to the game:
+
+- **Add them (best):** a `[[site_edit]]` in `mod.toml` that appends to the game's file. The game's own kinds stay,
+  and any number of mods can each add theirs:
+
+  ```toml
+  [[site_edit]]
+  file = "props.toml"
+  append = """
+  [[prop]]
+  name = "my_fence_post"
+  box = [0.07, 1.95, 0.07]
+  cap = 0.05
+  colors = [[0.62, 0.64, 0.66], [0.62, 0.64, 0.66]]
+  yield_kn = 40
+  solid = 1.0
+  """
+  ```
+
+- **Replace the file:** ship `props.toml` (or `override\props.toml`) with the game's two kinds and its `[wreck]`
+  table first, then yours. This is what Cedar Creek does. Only one mod can replace a file: if two do, the folder name
+  that sorts last wins and the log says `CONFLICT`. Use this only when you have to change the game's own kinds.
+
+File overrides and `[[site_edit]]` work on every game build, so prop mods do too.
+
+**2. Place them in your site.** A site file (`sites\<site>\<site>.toml`) is a `recipe`: the list of everything the
+editor did, which the game plays back when the site is made. A prop is one row in it:
+
+```toml
+recipe = [
+  { tool = "site_rect", rect = [0, 0, 1024, 1024] },
+  ...
+  { tool = "prop", name = "my_fence_post", x = 335, z = 370, yaw_deg = 0, group = "yard/fence" },
+  { tool = "prop", name = "my_fence_post", x = 338, z = 370, yaw_deg = 0, group = "yard/fence" },
+]
+```
+
+- `x`, `z` are metres on the map; the prop stands on the ground there, so there is no height.
+- `yaw_deg` turns it: 0 faces south (+z), 90 east, 180 north, 270 west.
+- `group` sorts rows into named groups (any text; Cedar Creek uses names like `yard/fence`).
+
+A sign with text is a `[[prop]]` table after the recipe instead:
+
+```toml
+[[prop]]
+name = "sign"                  # or your own kind with sign = true
+center = [330.8, 433.0]        # x, z
+yaw = 90.0
+text = """CEDAR CREEK
+EXCAVATING"""
+```
+
+Sign text can only use letters, digits, spaces, new lines and `'` `.` `,`: the sign's font has no other glyphs.
+
+**3. Hold the map back without them.** Put `needs = ["props.toml"]` in `mod.toml` when your kinds come in a file
+(not for `[[site_edit]]`), so a broken install skips the map instead of building it with missing props.
+
+Tips:
+
+- Thousands of rows are fine: Cedar Creek places about 3,950. Write them with a script (Cedar Creek's
+  `build_site.py` makes its whole site and `props.toml` from lists) rather than by hand.
+- Big flat boxes (walls, roofs) block machines and the player like the ground does. Give buildings a high
+  `yield_kn` so a bump does not knock a wall over.
+- A site you save in the game's editor on staging 0.2.0 only opens on 0.2.0 and later, so build a public map on the
+  oldest build you want it to work on.
 
 ## 9. Editing a game file instead of replacing it
 
@@ -308,8 +404,8 @@ folder. Both give `mods\my_truck`. Use a normal zip (Windows' "Send to > Compres
 Deflate): no passwords, no other packing methods.
 
 Leave out: `version.dll` (the loader is its own download), any `mod_configs` files, build leftovers, backups.
-Include: a `README.txt` saying what the mod does, that it needs the Dirt Town Mod Loader 2.0, and the game build you
-tested it on (the second line of `mods\modloader.log`).
+Include: a `README.txt` saying what the mod does, that it needs the Dirt Town Mod Loader (the version in your
+`loader` line or newer), and the game build you tested it on (the second line of `mods\modloader.log`).
 
 ## 12. Testing
 
@@ -319,7 +415,10 @@ tested it on (the second line of `mods\modloader.log`).
    - `catalog hooklift_mytruck skipped: ...` - a row that was not used, and why;
    - `CONFLICT` - another mod gives the same file;
    - `override machines/hooklift_mytruck.toml -> ... (ok)` - the game read your file.
-2. Load a site, press F10, find your machine under "From mods" and spawn it with Bring to me.
+2. Load a site, press F10, find your machine under "From mods" and spawn it with Bring to me. Remove takes it off
+   the site again. To try every row at once (yours and the game's), use the spawner self-test: an empty
+   `mods\spawner_test.txt` while you stand in a new site, see
+   [TROUBLESHOOTING.md](TROUBLESHOOTING.md#the-f10-spawner).
 3. Check the store, save, load the save.
 4. Try it with your mod's zip, not only the folder: drop the zip into `mods` (and move the folder out, or the folder
    wins).
@@ -342,8 +441,8 @@ Every log line that means something went wrong, with the fix, is in [TROUBLESHOO
   line.
 - **A `find` text that is not there exactly once.**
 - **Shipping `version.dll` or a `mod_configs` file.**
-- **Testing machines on a build the loader is not made for.** Machines from mods need the loader's build; the loader
-  says so once.
+- **Testing machines on a build the loader is not made for.** `[[catalog]]` machines need public 9b728dc85f75; on
+  staging use the game's own format. On a build the loader does not know, it says so once.
 - **A `game = [...]` line on a mod that does not need it.** Leave it out unless your mod brings its own addresses:
   with it, your mod stops loading at the next game update even when a loader update would have covered it.
 - **Two copies of the mod**, a folder and a zip with the same mod: the folder is used, and your new zip is not.
@@ -351,3 +450,21 @@ Every log line that means something went wrong, with the fix, is in [TROUBLESHOO
   replaces the stock machine's file and changes every one of them.
 - **A model changed, its walk file not.** The game then ignores the walk file. Run
   `python dt_walk.py check mods\my_truck\machines` before you pack.
+
+## 14. Releasing
+
+Before you upload:
+
+- [ ] `version` raised in `mod.toml` and in the zip's name (`MyTruck_1.1.zip`). In an `official\` folder, raise its
+      integer `version` too.
+- [ ] `loader` set to the oldest loader you tested with.
+- [ ] `README.txt`: what it does, what it needs, the game build you tested on (line 2 of `mods\modloader.log`), a
+      changelog line.
+- [ ] Tested from the zip itself, with your working folder moved out of `mods` (see step 12), and the log clean.
+- [ ] The zip holds only `mods/<mod>/...`: no `version.dll`, no `mod_configs`, no `.unpacked`, `.cache` or
+      `.modloader` files, no backups.
+- [ ] Pictures taken in the game.
+- [ ] On Nexus, the Dirt Town Mod Loader (mod 87) listed as a requirement.
+
+Any change to a file in the game's own format changes its content code: players in multiplayer all need the new
+version at once.

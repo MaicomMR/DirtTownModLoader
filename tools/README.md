@@ -1,6 +1,7 @@
 # Tools for mod makers
 
-Small Python scripts for making Dirt Town mods. Python 3.8 or newer, nothing else to install. None of them change
+Small Python scripts for making Dirt Town mods. Python 3.8 or newer, nothing else to install. (The game's own
+packer, `mod_build.py` in the game's mod kit, needs Python 3.11.) None of them change
 the game: they only read `data.pack` and write the files you ask for.
 
 Copy them into your Dirt Town folder (or anywhere, and pass `--game` to `dt_files.py`). Run them from a command
@@ -11,6 +12,7 @@ window: in the folder, type `cmd` in Explorer's address bar and press Enter.
 | `dt_files.py` | the game's own files: list them, copy any out to start from |
 | `dt_mesh.py` | models: look inside a `.mesh`, turn a Blender OBJ into a `.mesh`, and a `.mesh` back into an OBJ |
 | `dt_walk.py` | walk files: make one for a model, fix its hash after a model change, check a folder |
+| `dt_glb.py` | a `.mesh` to a GLB for the game's own mod packer (see [docs/OFFICIAL_MODS.md](../docs/OFFICIAL_MODS.md#dt_glbpy)) |
 | `vsenv.bat` | (for building the loader) finds Visual Studio |
 
 ## dt_files.py

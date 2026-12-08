@@ -15,3 +15,5 @@ src/kit_dec2.h
 *.lib
 *.res
 backup_dll/
+tools/__pycache__/
+__pycache__/

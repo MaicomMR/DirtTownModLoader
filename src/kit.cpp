@@ -557,7 +557,12 @@ void LoadMods(const fs::path& game, std::map<std::string, std::string>& over, Lo
                 if (Has(t, "append")) { e.hasApp = true; e.app = GetS(t, "append"); }
                 edits.push_back(e); ne++;
             }
-        if (auto it = doc.arrays.find("catalog"); it != doc.arrays.end())
+        // a game with its own mods has no use for the kit's machines (the loader's engine changes are not made there):
+        // their store rows and ship.toml edits stay out too, so the game's data stays its own
+        if (auto it = doc.arrays.find("catalog"); it != doc.arrays.end() && mods::GameHasMods() && !it->second.empty())
+            Log("kit mod %s: %zu catalog entries not used: this game has its own mods (an official version of the mod goes "
+                "in the game's mods folder)", name.c_str(), it->second.size());
+        else if (it != doc.arrays.end())
             for (auto& t : it->second) {
                 CatEntry c; c.mod = name;
                 c.name = GetS(t, "name"); c.display = GetS(t, "display"); c.cls = GetS(t, "class"); c.kind = GetS(t, "kind");
@@ -1410,12 +1415,13 @@ uint8_t* PatchImage(uint8_t* ib) {
 }
 
 // The game build the loader's engine changes are for: the game's own build id (its main menu shows it) and the
-// exe's size. Which Steam branch has it does not matter: on 2026-12-07 public and staging are both this build.
+// exe's size (public 0.1.x). The builds with the game's own mods have the light hooks instead (kLight below).
 static const char kKitGame[] = "9b728dc85f75";
 
-// Another build: the mods' machines and the F10 spawner are off, and in game nothing says so (players press F10 and
-// see nothing). Once per game build, a message box names the mods that need the loader's engine changes and what
-// to do. The exe's SHA-256 goes to the log (worked out on a thread of its own: 30 MB).
+// Another build (most likely the game updated): the mods' machines, the F10 spawner and code mods' events are off,
+// and in game nothing says so (players press F10 and see nothing). Once per game build a message box (on a thread
+// of its own: the game goes on starting) names the mods that are off and what still works. The exe's SHA-256 goes
+// to the log (worked out on a thread of its own: 30 MB).
 struct BranchJob { uint64_t size; std::string list; fs::path exe; };
 static DWORD WINAPI BranchCheck(LPVOID p) {
     BranchJob* j = (BranchJob*)p;
@@ -1434,19 +1440,143 @@ static void BranchNotice(uint64_t size) {
         if (HANDLE h = CreateThread(nullptr, 0, BranchCheck, j, 0, nullptr)) CloseHandle(h); else delete j;
     }
     if (mods.empty()) return;                             // only files and site edits: those work on any build
-    std::string list, id = mods::GameId(), num = mods::GameNumber(), br = mods::SteamBranch();
+    std::string list, id = mods::GameId(), num = mods::GameNumber();
     for (size_t i = 0; i < mods.size(); i++) list += (i ? ", " : "") + mods[i];
-    std::string game = (num.empty() ? std::string() : num + " ") + (id.empty() ? std::string("(unknown build)") : id) +
-                       (br.empty() ? std::string() : ", Steam branch " + br);
-    std::string t = "This Dirt Town (" + game + ") is not the build this mod loader " + ModLoaderVersion() +
-        " is made for (" + kKitGame + "), so these mods' machines and the F10 spawner are off:\n\n" + list +
-        "\n\nMost likely the game updated: a loader update will follow. Until then, if one of Dirt Town's Steam branches "
-        "still has " + kKitGame + ", switch to it: right-click Dirt Town > Properties > Betas (public or staging).\n\n"
-        "If no update came, another mod tool may have changed dirttown.exe on disk: Properties > Installed Files > "
-        "Verify integrity of game files puts it back.\n\nMap mods, file mods and the trainer still work.";
+    std::string game = (num.empty() ? std::string() : num + " ") + (id.empty() ? std::string("unknown build") : id);
+    std::string t = "Dirt Town updated (now " + game + "). This mod loader (" + ModLoaderVersion() +
+        ") does not know this game build yet, so until a loader update these mods are off:\n\n" + list +
+        "\n\nOff with them: their machines from the loader, the F10 spawner, and code mods' in-game parts "
+        "(windows, cab screens, camera, tick).\n\n"
+        "Still working: vehicle mods in the game's own format (the game loads them itself, see its MODS page), "
+        "map mods and file mods.";
     mods::Notice("build:" + std::to_string(size) + ":" + id, t);
-    Log("kit: told the player these mods need game %s: %s", kKitGame, list.c_str());
+    Log("kit: told the player these mods are off on game %s until a loader update: %s", id.empty() ? "(unknown)" : id.c_str(), list.c_str());
 }
+
+// ---- the light hooks: a game build with its own mods (format 1, %APPDATA%\Dirt Town\<id>\mods) has every machine a
+// mod can add, so the kit's machine changes are not needed there. What code mods still get from the loader: tick,
+// frame (their windows, the slips, the cards), draw_item, cab_screen, camera, and the loader's line on the main menu.
+struct LightBuild {
+    const char* id; uint64_t size;
+    uint32_t springs, springCalls[2];                     // the site's springs, called twice a tick: tick
+    uint32_t drawItem;                                    // the draw-item routine (its 0x71-byte body runs on the stub page)
+    uint32_t hudSite, hudFn, lateSite, lateFn; const char* lateBefore;   // the main loop's HUD call and the call after it
+    bool siteRdi;                                         // the main loop keeps the site in rdi (else r15)
+    uint32_t mouseSite; const char* mouseBytes; int mouseLen;            // cmp <flag>, [rsp + x]: the mouse for the UI
+    uint32_t cabCall, cabDraw, camCall, camFn, cabChk1, cabChk2;
+    uint32_t footCall, footLea, addText;                  // the main menu's foot line (AddText) and its lea of the text
+    kit::spawner::LightImGui imgui;
+    uint32_t siteMachines, siteSeat, sitePlayer, siteWalkers;   // ml API: machine list, driven number, local player, first figure
+};
+static const LightBuild kLight[] = {
+    { "d688fe6ae923", 32177152,
+      0xBFBA10, { 0xE394D2, 0xE3BA27 },
+      0x2F08D0,
+      0x82105A, 0x809800, 0x821AC6, 0xC07960, "4c89fa4c89f1", false,
+      0x81DB30, "3a9c24c0020000", 7,
+      0x7FE5FA, 0x1154FB0, 0x82096F, 0x809260, 0x1154E0B, 0x1154E9D,
+      0x11A96A2, 0x11A95CF, 0x1755EF0,
+      { 0x209E6E8, 0x1B3C2F8, 0x1B3C2F0, 0x209E760, 0x16E11D0, 0x173340E },
+      0x15290, 0x1567C, 0x15734, 0x151C0 },
+    // game 0.2.0 (staging 2026-12-08): mapped from d688 with port_tools (fnpair/offpair, chk_6567.py)
+    { "6567e33bb70c", 32364032,
+      0xC17C50, { 0xE90692, 0xE92BE7 },
+      0x300E90,
+      0x837DF9, 0x820380, 0x838836, 0xC24240, "4889fa4c89f1", true,
+      0x834780, "3a9c24b0020000", 7,
+      0x814FAA, 0x11745B0, 0x837726, 0x81FDE0, 0x117440B, 0x117449D,
+      0x11CFCE2, 0x11CFC0F, 0x177BAF0,
+      { 0x20CC768, 0x1B6A2F8, 0x1B6A2F0, 0x20CC7E0, 0x1706DD0, 0x175900E },
+      0x158A0, 0x15C8C, 0x15D54, 0x157D0 },
+};
+static const LightBuild* g_light = nullptr;
+
+extern "C" uint64_t g_kitLightSprings;
+extern "C" void KitHudThunkR15();
+extern "C" void KitHudLateThunkR15();
+extern "C" void KitHudThunkRdi();
+extern "C" void KitHudLateThunkRdi();
+extern "C" void KitMouseThunkBl();
+extern "C" void KitLightSprings();
+extern "C" void KitLightTick(uintptr_t site) { ml::Tick(site); }
+
+static bool PatchLight(const LightBuild& L) {
+    g_ib = (uint8_t*)GetModuleHandleW(nullptr);
+    uint8_t* stubs = nullptr;                             // 14-byte jumps to this DLL, within 2 GB of the game's code
+    for (uintptr_t a = ((uintptr_t)g_ib + 0x4000000) & ~(uintptr_t)0xFFFF; a < (uintptr_t)g_ib + 0x60000000; a += 0x10000)
+        if ((stubs = (uint8_t*)VirtualAlloc((void*)a, 0x1000, MEM_RESERVE | MEM_COMMIT, PAGE_EXECUTE_READWRITE))) break;
+    if (!stubs || !Near(stubs, g_ib) || !Near(stubs + 0x1000, g_ib + 0x1000)) { Log("kit: no memory near the game: no events"); return false; }
+    memset(stubs, 0xCC, 0x1000);
+    auto absJmp = [](uint8_t* at, const void* to) { at[0] = 0xFF; at[1] = 0x25; memset(at + 2, 0, 4); uint64_t a = (uint64_t)to; memcpy(at + 6, &a, 8); };
+    Writer w;
+    std::string got;
+    // tick
+    if (Call5Is(L.springCalls[0], L.springs) && Call5Is(L.springCalls[1], L.springs)) {
+        g_kitLightSprings = (uint64_t)(g_ib + L.springs);
+        absJmp(stubs + 0x20, (void*)&KitLightSprings);
+        for (auto at : L.springCalls) w.Call(at, stubs + 0x20);
+        ml::SetAvailable(ML_TICK, true);
+        got += " tick";
+    } else Log("kit: the game's springs are not what was expected: no tick");
+    // draw_item: the routine's entry goes by KitItemSpyThunk, its body runs from the stub page
+    if (ml::Wants(ML_DRAW_ITEM)) {
+        if (BytesAre(L.drawItem, "4183f801744a4183f802741cc7828000000000000000c5f857c0c5fa118284000000c3") && BytesAre(L.drawItem + 0x70, "c3")) {
+            memcpy(stubs + 0x320, g_ib + L.drawItem, 0x71);
+            g_kitItemOrig = (uint64_t)(stubs + 0x320);
+            absJmp(stubs + 0x300, (void*)&KitItemSpyThunk);
+            w.Jmp(L.drawItem, stubs + 0x300, 0);
+            ml::SetAvailable(ML_DRAW_ITEM, true);
+            got += " draw_item";
+        } else Log("kit: the draw-item routine is not what was expected: no draw_item");
+    }
+    // frame: the HUD call (debug overlay on) and the call after it (always); the mouse for code mods' windows
+    bool imgui = kit::spawner::InitLight(g_ib, L.imgui, Log);
+    // the spawner (F10): bring to me, at the station, send back, remove, another one; the game's own catalog and order
+    if (imgui) kit::spawner::LightSheet(kit::bring::InitLight(g_ib, L.id, Log));
+    if (imgui && Call5Is(L.hudSite, L.hudFn) && Call5Is(L.lateSite, L.lateFn) && BytesAre(L.lateSite - 6, L.lateBefore) &&
+        BytesAre(L.mouseSite, L.mouseBytes)) {
+        g_kitHudNext = (uint64_t)(g_ib + L.hudFn);
+        absJmp(stubs + 0x40, L.siteRdi ? (void*)&KitHudThunkRdi : (void*)&KitHudThunkR15);
+        w.Call(L.hudSite, stubs + 0x40);
+        g_kitLateNext = (uint64_t)(g_ib + L.lateFn);
+        absJmp(stubs + 0x60, L.siteRdi ? (void*)&KitHudLateThunkRdi : (void*)&KitHudLateThunkR15);
+        w.Call(L.lateSite, stubs + 0x60);
+        // the mouse: the replaced compare runs again on the stub page, then back
+        uint8_t* back = stubs + 0x80;
+        memcpy(back, g_ib + L.mouseSite, L.mouseLen);
+        absJmp(back + L.mouseLen, g_ib + L.mouseSite + L.mouseLen);
+        g_kitMouseNext = (uint64_t)back;
+        absJmp(stubs + 0xA0, (void*)&KitMouseThunkBl);
+        w.Jmp(L.mouseSite, stubs + 0xA0, L.mouseLen - 5);
+        ml::SetAvailable(ML_FRAME, true);
+        got += " frame";
+        if (kit::spawner::LightSheetOn()) got += " spawner";
+        if (ml::Wants(ML_CAB_SCREEN) || ml::Wants(ML_CAMERA)) {
+            if (Call5Is(L.cabCall, L.cabDraw) && Call5Is(L.camCall, L.camFn) && BytesAre(L.cabChk1, "48894310") && BytesAre(L.cabChk2, "48894308")) {
+                kit::models::SetCab(g_ib + L.cabDraw, g_ib + L.camFn);
+                absJmp(stubs + 0xC0, (void*)&KitCabScreenCall);
+                absJmp(stubs + 0xE0, (void*)&KitCabCamCall);
+                w.Call(L.cabCall, stubs + 0xC0);
+                w.Call(L.camCall, stubs + 0xE0);
+                ml::SetAvailable(ML_CAB_SCREEN, true);
+                ml::SetAvailable(ML_CAMERA, true);
+                got += " cab_screen camera";
+            } else Log("kit: the game's cab screen code is not what was expected: no cab_screen / camera events");
+        }
+        if (Call5Is(L.footCall, L.addText) && BytesAre(L.footLea, "488d0d")) {
+            kit::notice::SetBuild(L.imgui.gimgui, L.addText);
+            if (kit::notice::Init(g_ib, Log)) {
+                absJmp(stubs + 0x100, (void*)&KitFooterText);
+                w.Call(L.footCall, stubs + 0x100);
+            }
+        } else Log("kit: the main menu's foot line is not what was expected: the loader shows no line or slip there");
+    } else Log("kit: the game's HUD calls are not what was expected: no frame (code mods' windows, the loader's slips)");
+    Log("kit: game %s has its own mods: light hooks in (%s), %d code changes; machines come from the game's mods folder",
+        L.id, got.empty() ? "none" : got.c_str() + 1, w.n);
+    return true;
+}
+
+bool LightBuildRunning() { return g_light != nullptr; }
 
 void PatchGame(LogFn log) {
     Log = log;
@@ -1455,11 +1585,19 @@ void PatchGame(LogFn log) {
     std::error_code ec;
     uint64_t size = fs::file_size(exe, ec);
     const std::string& id = mods::GameId();
+    for (auto& L : kLight)
+        if (size == L.size && id == L.id) {
+            g_light = &L;
+            ml::SetSite(true, L.siteMachines, L.siteSeat, L.sitePlayer, L.siteWalkers);
+            if (PatchLight(L)) ml::EngineOn();
+            return;
+        }
     if (size != kit2::kExeSize || (!id.empty() && id != kKitGame)) {
         Log("kit: this dirttown.exe (%s, %llu bytes) is not the build the loader's engine changes are for (%s, %u bytes):"
             " mod files and site edits are in, machine variants, catalog entries and events are not",
             id.empty() ? "build id not found" : id.c_str(), (unsigned long long)size, kKitGame, kit2::kExeSize);
         BranchNotice(size);
+        ml::SetSite(false, 0, 0, 0, 0);                   // no figures for this build: Controlled / PlayerPos answer 0
         return;
     }
     PatchImage((uint8_t*)GetModuleHandleW(nullptr));

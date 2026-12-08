@@ -1,5 +1,85 @@
 # Changelog
 
+## 2.2.0 - 2026-12-08
+
+- Works on the new staging build 6567e33bb70c (game 0.2.0): the F10 spawner (bring to me, at the station, send back,
+  remove, another one), code mods' tick, frame, draw_item, cab_screen and camera, and the line on the main menu.
+  The staging build before it (d688fe6ae923) keeps working too.
+- When the game updates to a build this loader does not know yet, the message now says plainly that the game
+  updated, which of your mods are off until a loader update, and that vehicle mods in the game's own format, map
+  mods and file mods still work. It no longer tells you to switch Steam branches. It shows once per game build and
+  the game keeps starting behind it.
+- Docs for the game's 0.2.0 mod kit: bigger limits (16 MB models, 1024 parts, 33 bodies, 32 joints, 4 outlets),
+  the `[camera]` table, the Python 3.11 packer, saves and multiplayer on 0.2.0 (docs/OFFICIAL_MODS.md,
+  docs/GAME_VERSIONS.md). New: props (posts, signs, walls) in docs/MAKING_MODS.md, a release checklist, and
+  tools/dt_glb.py, which turns a .mesh into a GLB for the game's own packer.
+
+## 2.1.4 - 2026-12-08
+
+- A mod unzipped one folder too deep (mods\dump_truck\dump_truck\mod.toml, or mods\SomeName\mods\dump_truck\...)
+  showed 0 mods. The loader now finds the mod inside and loads it from there (modloader.log says where).
+- When the game's own mods folder (%APPDATA%\Dirt Town\<Steam id>\mods) is not there yet, the loader makes it, so
+  vehicle mods show in the game's MODS page on the first start too.
+- The main menu line counted 0 mods when your mods were vehicle mods the game loads itself. They count now.
+- version.dll now carries its publisher and license in its file details. Windows Defender flagged 2.1.3 as
+  Program:Win32/Contebrew.A!ml (a machine-learning guess); 2.1.4 scans clean. TROUBLESHOOTING says what to do if yours is flagged.
+
+## 2.1.3 - 2026-12-08
+
+- Staging: Bring to me from the seat of a machine works for trailers too. The game only brings them to you on foot,
+  so the spawner puts a new one down beside your machine itself (and makes it yours).
+- When the game still sends nothing because you sit in a machine, the spawner says to get out first instead of
+  "its note at the top says why".
+- Remove on a machine the site started with: the game puts it straight back as a new machine, so the spawner now
+  sees that and says it stays (it is no longer yours) instead of saying it was removed.
+- When the game crashes, mods\modloader.log now ends with a CRASH line: the error and the file it happened in
+  (a mod's DLL, the loader or the game), so a "game will not start" report says where to look.
+- Spawner self-test for testers and mod makers: put a file named spawner_test.txt in the mods folder while a site
+  is open and the spawner brings and removes every machine on the board one by one, then writes
+  mods\spawner_test_result.txt with PASS or FAIL for each (write "attachments" in the file to test those too).
+- Staging: rows the game itself never spawns (tracked carrier, tipping trailer, wheel loader bucket, angle plow,
+  pallet forks, jib) now say so instead of "the game did not send it". When the game hands over the site's own
+  machine instead of a new one (the crusher and screener), the note says that too.
+
+## 2.1.2 - 2026-12-08
+
+- Staging d688fe6ae923: the F10 spawner sheet now gets the mouse while it is out (the camera stops turning and its
+  tabs, order modes and Spawn buttons take clicks), as on public.
+- Staging: Bring to me on foot puts a new machine or trailer down next to you once the station has it (it stayed
+  beside the forward station before).
+- Remove on a machine the site started with: the game keeps those on the site, so the spawner now says so (it is no
+  longer yours) instead of saying it was removed.
+- The note at the bottom of the spawner wraps whole words only.
+
+## 2.1.1 - 2026-12-08
+
+- The F10 spawner is back on staging d688fe6ae923. It lists the forward station's own catalog there: the game's
+  machines, attachments and trailers, then its mods' items. Bring to me, At the station, Send back, Remove and
+  another one (Bring to me again when yours is beside you) work as on public; Remove works for every row there.
+  Orders go through the game's own station order, so a mod's machine comes as the station brings it.
+- mods\kit_cmd.txt (the test command file) works on staging too (not its antitip verbs).
+- On 9b728dc85f75 (public) nothing changes.
+
+## 2.1.0 - 2026-12-07
+
+- Works on the new staging build 0.1.0 d688fe6ae923, the first with the game's own mods (the MODS button). There the
+  loader does files, maps and code mods, and gives code mods the events tick, frame, draw_item, cab_screen and
+  camera, plus the loader's line on the main menu. Machines come from the game's own mods.
+- A mod zip may carry its machines in the game's own format too, in `mods/<mod>/official/<folder>/`. On a game with
+  its own mods the loader copies that folder into the game's mods folder
+  (`%APPDATA%\Dirt Town\<account>\mods`), keeps it up to date with the zip, takes it away when the zip goes, and
+  leaves the loader version of that mod out. Folders the loader did not make are never touched.
+- On a game with its own mods, `[[catalog]]` rows are not used (no store rows, no ship.toml edits), so the game's
+  data stays its own.
+- On 9b728dc85f75 (public) nothing changes.
+- New docs/OFFICIAL_MODS.md: the game's format next to ours, and how to move a machine mod over. New tool
+  tools/dt_glb.py: a .mesh to a GLB for the game's packer. Material slot 5 is called glass now, as the game does.
+- `ml->Controlled`, `ml->PlayerPos` and the walker read the site at the right offsets for each game build (they
+  moved on d688fe6ae923), so code mods see the machine you sit in there too. On a build the loader does not know
+  they return 0 rather than guess.
+- A machine bought at the game's forward station is called `delivered_<name>` in the site. Code mods that match
+  machines by name should skip that prefix (Diesel Smoke does).
+
 ## 2.0.5 - 2026-12-07
 
 - Machines and trailers with a full load no longer tip over on small bumps. The game's loose load is its own

@@ -65,17 +65,18 @@ of game files. Steam then restores both `dirttown.exe` and `data.pack`.
 
 ## Which game build
 
-The loader goes by the game's build, not the Steam branch: public and staging are both 0.1.0 9b728dc85f75 since
-2026-12-07. Details, and how a mod says which builds it is for: [GAME_VERSIONS.md](GAME_VERSIONS.md).
+The loader goes by the game's build, not the Steam branch: on 2026-12-08 public is 0.1.0 9b728dc85f75 and staging
+0.2.0 6567e33bb70c. Details, and how a mod says which builds it is for: [GAME_VERSIONS.md](GAME_VERSIONS.md).
 
-| | another build | 0.1.0 9b728dc85f75 (public and staging) |
-|---|---|---|
-| file overrides, `[[site_edit]]`, sites | yes | yes |
-| code mod DLLs are loaded (unless their `game` line leaves the build out) | yes | yes |
-| code-mod events | no | yes |
-| `HookCall` (a code mod hooks a call itself, with its own addresses) | yes | yes |
-| machines, attachments, trailers from mods; the spawner; no machine limit | no | yes |
-| the loader's line on the main menu | no | yes |
+| | another build | 0.1.0 9b728dc85f75 (public) | 0.1.0 d688fe6ae923, 0.2.0 6567e33bb70c (staging) |
+|---|---|---|---|
+| file overrides, `[[site_edit]]`, sites | yes | yes | yes |
+| code mod DLLs are loaded (unless their `game` line leaves the build out) | yes | yes | yes |
+| code-mod events | no | yes | tick, frame, draw_item, cab_screen, camera |
+| `HookCall` (a code mod hooks a call itself, with its own addresses) | yes | yes | yes |
+| machines, attachments, trailers from `[[catalog]]` rows; no machine limit | no | yes | no: the game's own format ([OFFICIAL_MODS.md](OFFICIAL_MODS.md)) |
+| the F10 spawner | no | yes | yes |
+| the loader's line on the main menu | no | yes | yes |
 
 The file reader the overrides use is found by its bytes, so it usually survives game updates; the machine features
 are tied to one build and come back with a loader update.
@@ -99,8 +100,9 @@ practice for any loader.
    the game folder.
 4. **Do not ship a `version.dll`**, a launcher or an installer, and **do not patch `dirttown.exe` or `data.pack` on
    disk**.
-5. **Vehicles: use `[[catalog]]` rows** (a game class plus `kind`, with `machines/<class>_<kind>.toml`) rather than
-   rows in a site file. They then work on every map, in the store and in the spawner. See
+5. **Vehicles: use `[[catalog]]` rows** on public 9b728dc85f75 (a game class plus `kind`, with
+   `machines/<class>_<kind>.toml`), or the game's own format on staging ([OFFICIAL_MODS.md](OFFICIAL_MODS.md)), rather
+   than rows in a site file. They then work on every map, in the store and in the spawner. See
    [MAKING_MODS.md](MAKING_MODS.md#5-adding-a-machine-to-the-store).
 6. **Edit rather than replace** big shared files where you can (`[[site_edit]]` with `find` / `replace` or `append`),
    so two mods can change the same file.

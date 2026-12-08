@@ -10,7 +10,7 @@ first thing you need is to see the game's own files.
 `data.pack`. Python 3.8 or newer, nothing to install.
 
 ```
-python dt_files.py list                          every file (767 in 0.1.0 9b728dc85f75)
+python dt_files.py list                          every file (767 in 0.1.0 9b728dc85f75, 822 in 0.2.0 6567e33bb70c)
 python dt_files.py list machines/hooklift        only paths with this text
 python dt_files.py get machines/hooklift.toml    one file, to .\game_files\machines\hooklift.toml
 python dt_files.py get "machines/*.toml"         every file that matches (* and ? work)
@@ -37,20 +37,24 @@ Every file the game reads is listed once as `read <path>`.
 | `machines/<class>.mesh` | its 3D model (see [MODELS.md](MODELS.md)) |
 | `machines/<class>.walk.toml` | the boxes you can stand on and that dirt rests on, made for that exact model |
 | `machines/<class>_rig.toml`, `*.<tool>.walk.toml` | moving rigs and tools of some machines (excavator, dozer, loaders) |
-| `ui/machines/<name>.jpg` | store pictures, 640 x 480 |
+| `ui/machines/<name>.jpg` | store pictures, 640 x 480, baseline JPEG |
 | `ui/paint/<class>/` | the paint shop's patterns |
 | `shop.toml` | the store: one `[row]` per machine with `price` and `tagline` |
 | `ship.toml` | what can be spawned: `[items]` maps a kind to the classes it needs |
 | `audio.toml` | every sound setting: engines, horns, tools, materials |
-| `sounds/` | the sound files |
-| `props.toml`, `props/` | the small things on a site (pipes, tools) |
+| `sounds/` | the sound files: 16-bit PCM WAV at 48000 Hz. A replacement should match the file it replaces (the same channels); change single settings in `audio.toml` with `[[site_edit]]` |
+| `props.toml`, `props/` | `props.toml`: the kinds of box props a site can place (posts, signs; see [MAKING_MODS.md](MAKING_MODS.md#props-posts-signs-walls-and-buildings)). `props/`: the models of the player's hand tools (pipes, drill, dynamite, remote) |
 | `sites/<site>/<site>.toml` | the game's maps (`valley`, `flower_hill`) |
 | `grains.toml`, `materials/materials.toml` | soil, gravel, rock and how they behave |
 | `world.toml`, `look.toml`, `vegetation.toml`, `trees.toml` | the world, light, grass and trees |
 | `bindings.toml`, `controls.toml`, `key_layouts.toml` | keys and controls |
-| `lang/` | the game's text in every language |
+| `lang/<code>.toml` | the game's text, 24 translations. English is built into the game (there is no `lang/en.toml`). Change single strings with `[[site_edit]]` `find` / `replace`. A catalog row's `display` and `tagline` are one language |
 
 ## Classes you can build on
+
+This list is the public build's data (9b728dc85f75), for `[[catalog]]` machines. 0.2.0 has no `machines/tractor.toml`
+(trailers are listed in `machines/trailers.toml`), and many stock models have a `.coarse` file next to them. On
+staging, make machines in the game's own format instead ([OFFICIAL_MODS.md](OFFICIAL_MODS.md)).
 
 A mod machine is always a variant of one of these. It drives, digs and tips like its class.
 

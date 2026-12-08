@@ -94,8 +94,11 @@ to draw them:
 |---|---|
 | `10` | the vertex colour as it is. **Use this for almost everything.** The hook truck is 10 except its mirror |
 | `11` | mirror. Only the mirror glass |
-| `5` | the cab volume: never drawn, keeps rain and snow out of the cab. One closed box around the inside of the cab |
-| `0` to `4`, `6`, `7` | the game's own painted and shaded surfaces on stock models (white vertices, coloured by the paint shop). Copy them from a stock model only if you need that look |
+| `5` | glass (the game's own name for it; we called it "cab volume" before). On stock cabs it is one closed box around the inside of the cab: not drawn as a window, and it keeps rain and snow out of the cab |
+| `0` to `4`, `6` to `9` | the game's own shaded surfaces: 0 paint (coloured by the paint shop), 1 trim, 2 rubber, 3 steel, 4 dark, 6 lamp, 7 beacon, 8 bark, 9 leaf. Copy them from a stock model only if you need that look |
+
+These are the game's names for the 12 material slots. The game's own mod format picks a slot by a GLB material of
+that name (`paint`, `steel`, `glass` ...), but a mod's GLB may not use 8 (bark) or 9 (leaf).
 
 Windows: the stock trucks use opaque dark glass (material 10, a dark blue-grey like `#25323d`), drawn one-sided, so
 you see out from inside.
@@ -107,7 +110,7 @@ With `dt_mesh.py obj` the colour comes from, in this order:
 3. the material's base colour (`Kd` in the `.mtl`). Blender writes linear colours there; if they look too dark in
    the game, add `--linear-colours`
 
-And the material number from the material's name: `mirror` in it gives 11, `cab_volume` gives 5, `mat3` gives 3,
+And the material number from the material's name: `mirror` in it gives 11, `glass` or `cab_volume` gives 5, `mat3` gives 3,
 anything else 10.
 
 ## 5. Blender, step by step
@@ -133,7 +136,8 @@ Any 3D program that exports OBJ works. In Blender 4.x:
    and 9 m long.
 9. **Walk file** (next section), then test in the game.
 
-Keep the triangle count near the game's: the stock hook truck has about 113 000 triangles. Small parts (bolts,
+Keep the triangle count near the game's: the stock hook truck has about 113 000 triangles on public 9b728dc85f75
+(0.2.0's has 96 parts and about 387 000, with its cab inside). Small parts (bolts,
 lettering) cost the most for the least.
 
 ## 6. Walk files

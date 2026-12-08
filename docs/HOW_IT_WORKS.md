@@ -1,8 +1,8 @@
 # How the Dirt Town Mod Loader works
 
 This page is for the curious and for people reading the source. Players do not need any of it: see the
-[README](../README.md). Addresses below are offsets into `dirttown.exe` build 0.1.0 9b728dc85f75 (on both the `public`
-and `staging` branches since 2026-12-07) unless said otherwise.
+[README](../README.md). Addresses below are offsets into `dirttown.exe` build 0.1.0 9b728dc85f75 (the `public` branch;
+staging was the same build until 2026-12-07) unless said otherwise.
 
 ## Contents
 
@@ -12,6 +12,7 @@ and `staging` branches since 2026-12-07) unless said otherwise.
 - [Data overrides](#data-overrides)
 - [mod.toml mods: files, site edits and catalog rows](#modtoml-mods-files-site-edits-and-catalog-rows)
 - [Sites](#sites)
+- [The game's own mods: the official copy](#the-games-own-mods-the-official-copy)
 - [Code mods](#code-mods)
 - [The engine changes (one game build)](#the-engine-changes-one-game-build)
 - [The spawner (F10)](#the-spawner-f10)
@@ -152,6 +153,26 @@ saves folder and are not touched.
 On the very first start of the game the profile folder does not exist yet, so the loader waits for it (up to 5
 minutes) on a thread of its own and installs the sites when it appears.
 
+## The game's own mods: the official copy
+
+From staging d688fe6ae923 on, the game loads machines itself from
+`%APPDATA%\Dirt Town\<account>\mods\<folder>\` (format 1). The loader finds out by looking for the game's own
+`mod: loaded` text in `dirttown.exe` (`GameHasMods`), not by the build id, so it also works on builds it does not
+know yet.
+
+At start, for every mod with an `official\` folder (`InstallOfficial` in mod_dirs.cpp):
+
+1. each `official\<folder>\` with a `mod.toml` is copied, files only, into the mods folder of every account folder
+   (all-digit names) under `%APPDATA%\Dirt Town\`, with a `.modloader` file in it: where it came from and each
+   file's name, size and time;
+2. a copy whose `.modloader` already matches is left as it is; one that differs is replaced;
+3. a folder of that name without a `.modloader` (the player's own) is never touched: the log says so;
+4. a copy whose mod is gone is removed at the next start;
+5. the mod is then handed to the game whole: the loader loads nothing else from it.
+
+The log lines are `its machines in the game's own format -> <folder>` and `the game loads its machines itself`.
+How to make such a mod: [OFFICIAL_MODS.md](OFFICIAL_MODS.md).
+
 ## Code mods
 
 Every `.dll` directly inside a mod's folder is loaded with `LoadLibrary` at game start, in alphabetical order of
@@ -170,12 +191,13 @@ before it changes anything:
   `steamapps\appmanifest_5275590.acf` (UserConfig BetaKey). Both go on line 2 of the log, and code mods get them
   (`ml->game_id`, `ml->steam_branch`). Mods with a `game = [...]` line that leaves this build out are skipped before
   anything else (mod_dirs.cpp). See [GAME_VERSIONS.md](GAME_VERSIONS.md).
-- **The build check.** The build id must be `9b728dc85f75` and `dirttown.exe`'s file size that build's. If not, no engine change is
-  made at all: no catalog rows in the game's machine list, no spawner, no code-mod events, no loader line on the main
-  menu. Data overrides, site edits, sites and code DLL loading still work. When an installed mod has catalog rows or
-  events, a message (once per build) names those mods, the build the player has and the one the loader is made for:
-  wait for a loader update, or switch to a branch that still has that build, or verify the game files if another
-  tool changed dirttown.exe on disk. The exe's SHA-256 goes to the log.
+- **The build check.** The build id must be one the loader knows (9b728dc85f75, d688fe6ae923, 6567e33bb70c) and
+  `dirttown.exe`'s file size that build's. If not, no engine change is made at all: no catalog rows in the game's
+  machine list, no spawner, no code-mod events, no loader line on the main menu. Data overrides, site edits, sites,
+  the `official\` copy and code DLL loading still work. When an installed mod has catalog rows or events, a message
+  (once per build) says the game was updated, names the mods that are off until a loader update, and says that
+  vehicle mods in the game's own format, maps and file mods still work. If another tool changed dirttown.exe on disk,
+  verifying the game files fixes it. The exe's SHA-256 goes to the log.
 - **Every place is checked.** Each patch site's bytes are compared with what the loader expects before it is
   changed. If a place differs, that feature stays off and the log says which and why.
 
@@ -326,8 +348,8 @@ does not ask for it. Keys only count while the game's window is in front.
 ## On screen
 
 `src/kit_notice.cpp`. The main menu's foot line ("Dirt Town by ...") is one `ImDrawList::AddText` call; the
-loader's `KitFooterText` draws it, then "Mod Loader active - v2.0.4 - N mods installed" left of it in the same face,
-size and colour, and for 7 s after the menu first shows a slip at the top, "Mod Loader 2.0.4 loaded - N mods". N
+loader's `KitFooterText` draws it, then "Mod Loader active - v2.2.0 - N mods installed" left of it in the same face,
+size and colour, and for 7 s after the menu first shows a slip at the top, "Mod Loader 2.2.0 loaded - N mods". N
 counts the mod folders with a `mod.toml`, `override\`, `sites\` or a code `.dll`.
 
 Other mods' notes go below the slip: `version.dll` exports `ModLoaderNoticeBottom()` (y in pixels; -1 while the menu

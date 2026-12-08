@@ -99,7 +99,7 @@ static std::string Lower(std::string s) { for (auto& c : s) { c = (char)tolower(
 // At start the loader looks at every mods\*\loader\version.dll; when one is newer than itself it puts that one
 // in its place (it renames itself to version.dll.old, which the next start deletes). The newest loader always
 // wins, whatever order the mods were installed in, and it reads every mod the older ones did.
-#define LOADER_VERSION "2.0.5"
+#define LOADER_VERSION "2.2.0"
 static const char kVersionMark[] = "DT-MOD-LOADER-VERSION=" LOADER_VERSION ";";   // found in the file by the next loaders
 static HMODULE g_self;
 static const char* MyVersion() { return kVersionMark + sizeof "DT-MOD-LOADER-VERSION=" - 1; }   // "1.6.0;"
@@ -347,7 +347,7 @@ static DWORD WINAPI LoadPlugins(LPVOID) {
     return 0;
 }
 
-// the part of a game data path after its data folder ("…/Dirt Town/data/props.toml" -> "props.toml")
+// the part of a game data path after its data folder (".../Dirt Town/data/props.toml" -> "props.toml")
 static bool RelData(const std::string& p, std::string& rel) {
     std::string l = Lower(p);
     size_t i = l.rfind("/data/");
@@ -426,6 +426,34 @@ static bool Install() {
     return true;
 }
 
+// ------------------------------------------------------------------ crash note
+// When the game crashes, the log gets one line with what crashed and in which file, so a "game will not
+// start" report with modloader.log says whether a mod, the loader or the game itself fell over.
+// The game's own handler (if it has one) still runs after.
+static LPTOP_LEVEL_EXCEPTION_FILTER g_prevFilter;
+static LONG WINAPI CrashNote(EXCEPTION_POINTERS* ep) {
+    static volatile LONG once = 0;
+    if (ep && ep->ExceptionRecord && InterlockedExchange(&once, 1) == 0 && g_log) {
+        const EXCEPTION_RECORD* r = ep->ExceptionRecord;
+        char mod[MAX_PATH] = "?"; uintptr_t off = (uintptr_t)r->ExceptionAddress;
+        HMODULE hm = nullptr;
+        if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                               (LPCSTR)r->ExceptionAddress, &hm) && hm) {
+            char full[MAX_PATH]; DWORD k = GetModuleFileNameA(hm, full, MAX_PATH);
+            if (k && k < MAX_PATH) { const char* b = strrchr(full, '\\'); snprintf(mod, sizeof mod, "%s", b ? b + 1 : full); }
+            off -= (uintptr_t)hm;
+        }
+        fprintf(g_log, "CRASH: exception 0x%08lX at %s+0x%llx (loader %s)", (unsigned long)r->ExceptionCode, mod,
+                (unsigned long long)off, LOADER_VERSION);
+        if (r->ExceptionCode == EXCEPTION_ACCESS_VIOLATION && r->NumberParameters >= 2)
+            fprintf(g_log, ", %s address 0x%llx", r->ExceptionInformation[0] == 1 ? "writing" : "reading",
+                    (unsigned long long)r->ExceptionInformation[1]);
+        fputs("\nCRASH: send this file (mods\\modloader.log) with the report\n", g_log);
+        fflush(g_log);
+    }
+    return g_prevFilter ? g_prevFilter(ep) : EXCEPTION_CONTINUE_SEARCH;
+}
+
 BOOL WINAPI DllMain(HINSTANCE h, DWORD why, LPVOID) {
     if (why != DLL_PROCESS_ATTACH) return TRUE;
     DisableThreadLibraryCalls(h);
@@ -438,6 +466,7 @@ BOOL WINAPI DllMain(HINSTANCE h, DWORD why, LPVOID) {
     fs::create_directories(g_game / "mods", ec);
     g_log = _wfopen((g_game / "mods" / "modloader.log").c_str(), L"w");
     Log("Dirt Town Mod Loader %.*s, game folder %s", (int)strcspn(MyVersion(), ";"), MyVersion(), U8(g_game).c_str());
+    g_prevFilter = SetUnhandledExceptionFilter(CrashNote);
     mods::Prepare(g_game, LOADER_VERSION, Log);          // mod folders and zips (unpacked once), turned-off ones out
     mods::Report(UpdateSelf());
     ml::Init((uint8_t*)GetModuleHandleW(nullptr), Log);   // what code mods get (sdk/modloader.h)

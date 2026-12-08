@@ -5,8 +5,9 @@ programming and no 3D modelling. Takes about 15 minutes.
 
 You need:
 
-- Dirt Town with the Mod Loader installed (`version.dll` next to `dirttown.exe`). Public or staging branch, both
-  are the build the loader is made for
+- Dirt Town with the Mod Loader installed (`version.dll` next to `dirttown.exe`). Part 1 (a picture) works on every
+  build. The truck in part 2 is a `[[catalog]]` machine: that is the public build 9b728dc85f75. On staging
+  d688fe6ae923 and 6567e33bb70c machines are made in the game's own format instead, see [OFFICIAL_MODS.md](OFFICIAL_MODS.md)
 - [Python 3](https://www.python.org/downloads/) for the tools (on Windows tick "Add python.exe to PATH" when you
   install it)
 - A text editor (Notepad works; [Notepad++](https://notepad-plus-plus.org/) or VS Code are nicer) and a picture
@@ -48,8 +49,10 @@ You need:
    ```
 
    That gives `mods\my_first_mod\ui\machines\hooklift.jpg`, at the same path as in the game.
-4. Open it in your picture editor, draw on it, save it (keep it 640 x 480, JPG).
-5. Start the game, open the store: the hook truck has your picture.
+4. Open it in your picture editor, draw on it, save it (keep it 640 x 480, a baseline JPG: most editors write
+   that unless you pick "progressive").
+5. Start the game and look at the hook truck's picture where you buy machines (the store on public, the forward
+   station on staging): it is yours.
 6. Open `Dirt Town\mods\modloader.log`. You should see:
 
    ```
@@ -62,6 +65,10 @@ That is how every file mod works: **your file at the game's path replaces the ga
 settings files, machine files. Change your files and restart the game to see the change.
 
 ## 2. Add a truck to the store
+
+**Public build 9b728dc85f75 only.** On staging the loader ignores `[[catalog]]` rows (the log says
+`catalog entries not used: this game has its own mods`). There, make the truck in the game's own format instead:
+[OFFICIAL_MODS.md](OFFICIAL_MODS.md), starting from the `flat_trailer` example in the game's mod kit.
 
 Now a new machine: a stronger hook truck, sold next to the stock one. It uses the stock model, so there is nothing
 to model. This is a **variant**: the hook truck class with a file of its own.
@@ -129,9 +136,10 @@ another engine sound (`voice = "hauler"`), trailers. All in [MAKING_MODS.md](MAK
 
 1. Make a folder `MyFirstMod_1.0`, and in it `mods\my_first_mod\` with your files. So the zip holds
    `mods/my_first_mod/mod.toml` and so on.
-2. Add a `README.txt` in `mods\my_first_mod\`: what it does, that it needs the Dirt Town Mod Loader 2.0, and the
-   game build you tested on (line 2 of `mods\modloader.log`).
-3. Zip it: right click > Send to > Compressed (zipped) folder.
+2. Add a `README.txt` in `mods\my_first_mod\`: what it does, that it needs the Dirt Town Mod Loader (the version
+   in your `loader` line or newer), and the game build you tested on (line 2 of `mods\modloader.log`).
+3. Zip it: open `MyFirstMod_1.0`, right click its `mods` folder > Send to > Compressed (zipped) folder, and rename
+   the zip to `MyFirstMod_1.0.zip`. Open the zip to check: the first thing in it must be the `mods` folder.
 4. Test the zip: move your folder out of `mods`, drop the zip into `mods`, start the game.
 
 Players install it by dropping the zip into `mods`, or by dragging its `mods` folder into the game folder. Never

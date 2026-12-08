@@ -27,8 +27,8 @@ How the OBJ maps to the game (see docs/MODELS.md):
       (Forward -Z, Up Y), comes out right.
     - colour: vertex colours when the OBJ has them (Blender's export option "Colors"), else a material
       called like "red_ce1d21" (6 hex digits) is that colour, else the MTL's Kd
-    - material: a material name with "mirror" is the game's mirror (11), "cab_volume" the hidden cab
-      volume that keeps rain out (5), "mat3" (any number) that game material, everything else 10
+    - material: a material name with "mirror" is the game's mirror (11), "glass" (or "cab_volume") the
+      game's glass slot, the closed cab box that keeps rain out (5), "mat3" (any number) that game material, everything else 10
       (plain colour, what you want almost everywhere)
 """
 import math
@@ -117,7 +117,7 @@ def mesh_to_obj(src, dst):
                     tri.append(((x + piv[0], y + piv[1], z + piv[2]), (nx, ny, nz), (r, g, b)))
                 r, g, b = tri[0][2]
                 name = "c_%02x%02x%02x" % (r, g, b) + ("" if mat == 10 else ("_mirror" if mat == 11 else
-                                                                            "_cab_volume" if mat == 5 else "_mat%d" % mat))
+                                                                            "_glass" if mat == 5 else "_mat%d" % mat))
                 colours[name] = (r, g, b)
                 faces.append((name, tri))
         out.append("o %s" % p["name"])
@@ -167,7 +167,7 @@ def material_of(name):
     n = name.lower()
     if "mirror" in n:
         return 11
-    if "cab_volume" in n:
+    if "cab_volume" in n or "glass" in n:            # slot 5, the game's "glass" (older files: cab_volume)
         return 5
     m = re.search(r"mat(\d+)", n)
     return int(m.group(1)) if m else 10

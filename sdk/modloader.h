@@ -25,7 +25,7 @@
 //          }
 //
 // Everything here is plain C so any compiler can use it. Callbacks run on the game's threads: keep them short, and
-// catch your own faults (__try / __except) — the loader guards each call too and turns a mod off after a few faults.
+// catch your own faults (__try / __except): the loader guards each call too and turns a mod off after a few faults.
 #pragma once
 #include <stdint.h>
 
@@ -67,7 +67,7 @@ typedef struct MLCard {
 } MLCard;
 
 // ---- the game's Dear ImGui (1.92.9 docking), for a mod that draws its own windows in ML_FRAME. Build with the same
-// Dear ImGui and the loader's imconfig (sdk/README), then each frame:
+// Dear ImGui and the loader's imconfig (docs/CODE_MODS.md), then each frame:
 //     MLImGui g; if (!ml->ImGui(&g)) return;
 //     ImGui::SetCurrentContext((ImGuiContext*)g.context);   (once: ImGui::SetAllocatorFunctions(g.alloc, g.free, g.user))
 typedef struct MLImGui {
@@ -85,7 +85,7 @@ typedef struct MLImGui {
 
 typedef struct MLApi {
     int version;                                          // ML_API_VERSION of this table
-    const char* loader_version;                           // "2.0.0"
+    const char* loader_version;                           // "2.2.0"
     uint8_t* game;                                        // dirttown.exe in memory (its base)
 
     // write a line to mods\modloader.log: "<mod>: <text>"

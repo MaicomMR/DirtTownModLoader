@@ -20,6 +20,10 @@ void SetAvailable(int event, bool on);                    // its hook is in (Sub
 void LoaderWrote(const void* at, std::size_t len);
 // the loader's game changes are in (MLApi.engine)
 void EngineOn();
+// where this build keeps the site's machine list, the driven machine's number, the local player's number and the
+// first figure's number (Controlled, PlayerPos). The kit build's are the default; known = false on a build the
+// loader has no figures for (Controlled and PlayerPos then answer 0).
+void SetSite(bool known, std::uint32_t machines, std::uint32_t seat, std::uint32_t player, std::uint32_t walkers);
 
 // the hooks
 void Tick(std::uintptr_t site);
@@ -36,6 +40,7 @@ void Camera(std::uintptr_t camera);
 // note (nullptr when none since the last call)
 int Cards(MLCard* out, int max);
 const char* TakeToast();
+void Toast(const char* t);                               // a passing note from the loader itself
 }
 
 extern "C" std::uint8_t g_modMouse;                      // a mod's window has the mouse (kit_thunks.asm)

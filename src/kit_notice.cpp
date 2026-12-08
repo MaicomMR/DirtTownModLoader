@@ -1,6 +1,6 @@
-// The loader on screen: a slip of the game's paper at the top when the game starts ("Mod Loader 1.9.0 loaded · 12
+// The loader on screen: a slip of the game's paper at the top when the game starts ("Mod Loader 1.9.0 loaded - 12
 // mods"), and a line at the foot of the main menu, left of the game's own "Dirt Town by ..." line, in its face, size
-// and colour ("Mod Loader active · v1.9.0 · 12 mods").
+// and colour ("Mod Loader active - v1.9.0 - 12 mods").
 //
 // Both are drawn from the foot line's ImDrawList::AddText call (0x128FECC), so they show on the main menu only, in
 // the game's ImGui frame (the context and allocator kit_spawner.cpp attached). Other mods' notes go below the slip:
@@ -17,7 +17,7 @@
 
 namespace {
 using AddTextFn = void (*)(void*, void*, float, const float*, std::uint32_t, const char*, const char*, float, const float*);
-constexpr std::uint32_t kGImGui = 0x27AF508, kAddText = 0x18514F0;
+std::uint32_t kGImGui = 0x27AF508, kAddText = 0x18514F0;           // 9b728dc85f75; SetBuild for the light hooks
 constexpr ULONGLONG kLife = 7000;         // the slip's time on screen, ms
 constexpr ULONGLONG kWait = 90000;        // how long other mods keep its place before the menu first shows
 constexpr ImU32 kInk = IM_COL32(42, 35, 22, 255);
@@ -73,6 +73,8 @@ void Footer(void* dl, void* font, float size, const float* pos, std::uint32_t co
     Top();
 }
 }  // namespace
+
+void kit::notice::SetBuild(std::uint32_t gimgui, std::uint32_t addText) { kGImGui = gimgui; kAddText = addText; }
 
 bool kit::notice::Init(std::uint8_t* ib, LogFn log) {
     if (log) Log = log;

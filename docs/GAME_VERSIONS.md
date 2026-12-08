@@ -12,8 +12,24 @@ Which Dirt Town the loader and your mods work on, how the loader finds out, and 
 
 ## The short answer
 
-The loader 2.0.4 is made for game build **0.1.0 9b728dc85f75**. Since 2026-12-07 that build is on **both** Steam
-branches, public and staging, so every mod works on either one. Nobody has to switch branch.
+Loader 2.2.0 knows three game builds:
+
+| build | Steam branch (2026-12-08) | what the loader does there |
+|---|---|---|
+| **0.1.0 9b728dc85f75** | public | everything: files, maps, code mods and their events, machines from mods (`[[catalog]]`), the F10 spawner |
+| **0.2.0 6567e33bb70c** | staging | the same as d688fe6ae923 below (since 2.2.0; this build keeps the site in another register, so the loader has its own hooks for it) |
+| **0.1.0 d688fe6ae923** | staging until 2026-12-08 | files, maps, code mods and their events (tick, frame, draw_item, cab_screen, camera), the F10 spawner (since 2.1.1: the forward station's own catalog and order; Steam build 27212622; replaced on staging by 0.2.0, Steam build 27236198). Machines come from the game's **own** mods (format 1, see [OFFICIAL_MODS.md](OFFICIAL_MODS.md)): a mod zip with an `official` folder is put in the game's mods folder for you |
+
+d688fe6ae923 is the first build with the game's own mod support (the MODS button on the main menu). From that build on,
+machines, trailers and attachments are made in the game's format and the loader is for everything else.
+
+What 0.2.0 changes for players and map makers (from the developers' notes):
+
+- **Saves:** a site saved on 0.2.0 cannot be opened by the public build or by d688fe6ae923. A map mod made on 0.1.0
+  still loads on 0.2.0, but a map you save in the 0.2.0 editor only works on 0.2.0 and later. Make public maps on the
+  oldest build you want them to work on.
+- **Multiplayer:** players on 0.2.0 can only join sessions with others on 0.2.0.
+- The game's own mod format got bigger limits and a `[camera]` table: [OFFICIAL_MODS.md](OFFICIAL_MODS.md#what-changed-in-020).
 
 ## Branches are not versions
 
@@ -21,7 +37,7 @@ Steam has two branches of Dirt Town: `public` (what everyone gets) and `staging`
 before everyone gets it"). A branch is only a pointer to a build. When the developers try a new build they put it on
 staging; when it is ready, public gets the same build. So:
 
-- sometimes both branches are the same build (like now), and sometimes staging is ahead;
+- sometimes both branches are the same build, and sometimes staging is ahead (like now);
 - what a mod depends on is the **build**, not the branch name.
 
 That is why the loader and `mod.toml` talk about game builds, and the branch is only shown to help the player.
@@ -49,14 +65,19 @@ The same build id always means the same `dirttown.exe`, whichever branch it came
 
 ## What works on which build
 
-| | the loader's build (0.1.0 9b728dc85f75, public and staging today) | any other build |
-|---|---|---|
-| file overrides, `[[site_edit]]`, sites (maps) | yes | yes |
-| code mod DLLs are loaded | yes | yes (unless their `game` line leaves this build out) |
-| `HookCall` (a code mod hooks a call with its own addresses) | yes | yes |
-| code-mod events | yes | no |
-| machines, attachments, trailers from mods; the F10 spawner; the store rows; no machine limit | yes | no |
-| the loader's line on the main menu | yes | no |
+| | 9b728dc85f75 (public) | d688fe6ae923 and 6567e33bb70c (staging) | any other build |
+|---|---|---|---|
+| file overrides, `[[site_edit]]`, sites (maps) | yes | yes | yes |
+| code mod DLLs are loaded | yes | yes | yes (unless their `game` line leaves this build out) |
+| `HookCall` (a code mod hooks a call with its own addresses) | yes | yes | yes |
+| events tick, frame, draw_item, cab_screen, camera | yes | yes | no |
+| `ml->Controlled`, `ml->PlayerPos` (the machine you sit in, where you are) | yes | yes | no: they return 0 |
+| events trailer_item, trailer_mask, physics_step, machine_panel | yes | no | no |
+| machines, attachments, trailers from `[[catalog]]`; the store rows; no machine limit | yes | no: the game's own mods do machines | no |
+| the F10 spawner | yes (store catalog) | yes (the forward station's catalog: the game's machines and its mods' items) | no |
+| the CRASH line in `modloader.log` | yes | yes | yes |
+| a mod's `official\<folder>\` copied to the game's mods folder | - | yes | yes, on any build with the game's own mods |
+| the loader's line on the main menu | yes | yes | no |
 
 The file reader the overrides use is found by its bytes, so file mods and maps usually survive game updates. The
 machine features are tied to one build and come back with a loader update.
@@ -68,7 +89,7 @@ Most mods need to say **nothing**:
 | your mod | write in `mod.toml` | it works on |
 |---|---|---|
 | files, a map, textures, data tweaks | nothing | every build |
-| machines, attachments, trailers (`[[catalog]]`) | nothing | every build the loader supports: it follows the loader |
+| machines, attachments, trailers (`[[catalog]]`) | nothing | 9b728dc85f75 only. On d688fe6ae923 and 0.2.0 6567e33bb70c ship them in the game's own format in `official\` ([OFFICIAL_MODS.md](OFFICIAL_MODS.md)) |
 | a code mod that only uses events and the API | nothing | every build the loader supports: it follows the loader |
 | a code mod with addresses of its own (`HookCall`, reading game memory at fixed offsets) | `game = ["9b728dc85f75"]` | only the builds listed |
 
@@ -101,8 +122,8 @@ API version 3 (loader 2.0.4) tells a DLL which game it runs in (`sdk/modloader.h
 
 | field | what it is |
 |---|---|
-| `ml->game_id` | the game's build id, `"9b728dc85f75"` (`""` if not found) |
-| `ml->game_version` | `"0.1.0"` |
+| `ml->game_id` | the game's build id, `"9b728dc85f75"`, `"6567e33bb70c"` ... (`""` if not found) |
+| `ml->game_version` | `"0.1.0"`, `"0.2.0"` ... |
 | `ml->steam_branch` | `"public"`, `"staging"`, ... (`""` when the game is not from Steam) |
 | `ml->engine` | 1 when the loader's engine changes are in, so events fire; 0 on another build |
 
@@ -127,9 +148,10 @@ A mod with only events does not need any of this: on another build `Subscribe` a
 
 ## When the game updates
 
-What players see: file mods and maps keep working. If a mod needs the machine features, a message names it and
-says a loader update will follow; until then, if one of the branches still has the old build, they can switch to it
-(Properties > Betas).
+What players see: file mods, maps and vehicle mods in the game's own format keep working (the game loads those
+itself). If a mod needs the machine features, a message names it and says a loader update will follow; until then,
+if one of the branches still has the old build, they can switch branch (Properties > Betas). The loader's message no
+longer suggests this.
 
 What mod makers do:
 

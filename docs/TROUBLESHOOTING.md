@@ -3,6 +3,34 @@
 Almost every problem shows up in **`Dirt Town\mods\modloader.log`**. The loader writes it fresh every time the game
 starts. Open it with Notepad after the game has run (keep the game open, or start it again: the log is rewritten).
 
+## The game does not start or closes at once
+
+Copy `mods\modloader.log` **before** you start the game again: every start makes it fresh.
+
+| what the log shows | what it means |
+|---|---|
+| no log, or an old one | the loader never ran: `version.dll` is not next to `dirttown.exe`, or Windows blocked it (right-click > Properties > Unblock) |
+| the last line is `CRASH: exception 0x... at my_mod.dll+0x...` | that mod's code crashed. Park it (`_` in front of its name) and send the log to its maker |
+| `CRASH: ... at version.dll+0x...` | the loader crashed. Send the whole log in an issue |
+| `CRASH: ... at dirttown.exe+0x...` | the game crashed. Park all mods and try again; if it still crashes without mods it is the game (Verify integrity of game files) |
+| it ends without a `CRASH` line | the game was closed from outside (antivirus, overlay, another mod loader). Check that only one `version.dll` / loader is in the game folder |
+
+`0xC0000005` is an access violation (code read or wrote memory it should not); the log adds the address.
+
+## Windows Defender or another antivirus removed version.dll
+
+Some antivirus programs guess at any `version.dll` next to a game, because that is how loaders like this one get in.
+Windows Defender's guess for loader 2.1.3 was `Program:Win32/Contebrew.A!ml` (the `!ml` means a machine-learning
+guess, not a known threat). 2.1.4 and newer scan clean with Defender here. If yours is flagged:
+
+1. Download the newest loader from the Nexus page (Nexus scans every file).
+2. Windows Security > Virus & threat protection > Protection history: pick the entry and Restore it, or add the
+   game folder under Exclusions.
+3. Report it as a false positive at https://www.microsoft.com/wdsi/filesubmission (pick "Software developer" or
+   "Home customer", "Incorrectly detected"), so the next signature update knows the file.
+
+The loader changes no files on disk, has no network code, and its source is public.
+
 ## First checks
 
 1. The first line names the loader's version. No log at all: `version.dll` is not next to `dirttown.exe`, or the
@@ -18,7 +46,7 @@ A message box in the game shows each problem **once**. To see the messages again
 
 | log line | what it means and what to do |
 |---|---|
-| *(nothing about your mod)* | the folder is not directly in `mods` (`mods\MyMod\my_mod\mod.toml` is one level too deep), or its name starts with `_` or `.` (parked) |
+| *(nothing about your mod)* | its name starts with `_` or `.` (parked), or it is more than three folders deep. Since 2.1.4 a mod one or two folders too deep (`mods\MyMod\my_mod\mod.toml`) is found: the log says `is a folder in a folder` |
 | `mods: X.zip holds no mod this loader reads (no mod.toml, override\, sites\ or .dll in it)` | the zip has your files but no `mod.toml` next to them. Add a `mod.toml` with a `name` line |
 | `mods: X.zip not used: ...` | a broken zip, a password, or a packing method other than stored / Deflate. Zip it again with Windows or 7-Zip (zip, Deflate) |
 | `mods: X.zip: ... skipped (a path that leaves its folder)` | a path with `..` in the zip |
@@ -41,7 +69,7 @@ A message box in the game shows each problem **once**. To see the messages again
 | `kit mod X: catalog Y skipped: trailer = "<file>" needs type = "towed" and machines/<file> in the mod` | a trailer row needs both |
 | `kit mod X: catalog Y skipped: machines/lowboy.toml has no name = "..." or no [frame] eye` | the trailer's file must start with `name = "<class>"` and have a `[frame]` with `eye = [x, y, z]` |
 | `kit mod X: catalog Y skipped: too many catalog entries (24 at most)` | all installed mods together have more than 24 rows |
-| `kit mod X: trailer Y: the F6 menu spawns trailers whose row name has at most 8 characters` | shorten the trailer's row name |
+| `kit mod X: trailer Y: the F6 menu spawns trailers whose row name has at most 8 characters` | shorten the trailer's row name ("F6 menu" is the log's old name for the spawner's order path, now F10) |
 | `kit mod X: loose box Y: too many loose boxes` | more than 16 loose boxes from all mods |
 | `kit: X, edit on F: the text to find occurs 0 times (needs exactly 1), edit skipped` | a `[[site_edit]] find` text is not in the file exactly once. Copy it from the game's file (`dt_files.py get F`), including spaces |
 | `kit: X edits F, which is not in the game: skipped` | the `file` of a `[[site_edit]]` is not a game file |
@@ -70,6 +98,39 @@ while the game ran).
 | you fall through its deck, dirt falls through its bed | its walk file was made for another version of the model. `python dt_walk.py check` ([MODELS.md](MODELS.md#6-walk-files)) |
 | wheels or other parts do not move, or turn about the wrong point | part names or pivots. `python dt_mesh.py info` ([MODELS.md](MODELS.md#3-parts)) |
 | the game stops with a message about a kind or class | something asked the game to spawn a machine by its row name. The kind the game wants is the class (`bale_trailer`); the row name is only the machine's name |
+
+## The F10 spawner
+
+| what you see | why |
+|---|---|
+| "get out of the machine first" | staging: the game only brings machines to you on foot. Step out and order again |
+| "no longer yours, but it stays" after Remove | a machine the site started with: the game always keeps those. It is no longer yours |
+| "removed: off the site and no longer yours" | the machine is gone from the site and the save |
+| "this site has no forward station" | pick Bring to me instead of At the station |
+| "no room, the site has its 16 buckets and beds" | the game's own limit for that kind (buckets, beds, hoppers). Remove one, or set `no machine limit = true` (public) |
+| a row spawns nothing and the note says why | the game's own order refused it. Read the note; `modloader.log` has a `kit:` line for each order |
+
+**Self-test for testers and mod makers.** In a new site, on foot, put a file named `spawner_test.txt` in the `mods`
+folder (empty, or with the word `attachments` in it to test those rows too). Within a second the spawner brings and
+removes every machine and trailer row one by one (about 7 seconds each), and writes `mods\spawner_test_result.txt`: one line per
+row with PASS or FAIL and what came and went, then `done: N PASS, N FAIL`. The same lines are in `modloader.log`
+(`spawntest:`). Rows the game itself never spawns on staging (tracked carrier, tipping trailer, wheel loader
+bucket, angle plow, pallet forks, jib) are listed as SKIP, not FAIL. The file is renamed to `spawner_test.done`, so it runs once. Use a new site you do not mind: it adds and removes
+machines in it. Leaving the site stops the test.
+
+## Dirt falls through a truck or trailer
+
+The game gives loose dirt and gravel **1024 collision boxes** for all the machines on a site together. A site with
+a lot of machines goes over that (Cedar Creek's starting fleet does), and then the machines past the 1024th, often the
+ones brought out last, hold no dirt: it falls straight through them. The game's own log
+(`%APPDATA%\Dirt Town\dirttown.log`) says so once:
+
+```
+grains: 1357 collider boxes for 1024 solver slots, the last 333 are not colliders: ...
+```
+
+Send back machines you do not use at the forward station, then bring the truck or trailer out again. This is the
+game's limit; neither the loader nor a mod can raise it.
 
 ## Settings (mod_configs)
 
@@ -101,7 +162,19 @@ More in [CODE_MODS.md](CODE_MODS.md#threads-timing-and-faults).
 | `sites: no player profile yet (first start of the game), waiting for it` | first start on this PC: the site is copied once the game made the profile |
 | `sites: ... uninstalled (its mod folder ... is gone)` | the mod was removed, its unchanged site files too |
 
+## Machines on staging (the game's own format)
+
+| log line / what you see | what to do |
+|---|---|
+| `kit mod X: N catalog entries not used: this game has its own mods ...` | `[[catalog]]` rows only work on public 9b728dc85f75. On staging, ship the machine in the game's own format in an `official\` folder: [OFFICIAL_MODS.md](OFFICIAL_MODS.md) |
+| `mod X: its machines in the game's own format -> <folder>` | copied to the game's mods folder; the game's MODS page lists it |
+| `mod X: the game loads its machines itself; the loader's version of it is not loaded` | normal: on staging the whole mod is handed to the game, and its loader parts (DLL, files) are not loaded. Put those in a second mod folder |
+| `mod X: <folder> is in the game's mods folder already, not from the loader: left as it is` | a folder of that name is there that the loader did not make (a hand copy). Delete it, or give yours another name |
+| `mod X: the game's mods folder is not there yet` | the game makes it on its first start: start the game once more |
+| the MODS page says a mod was refused | the game's own check. The reason is in `%APPDATA%\Dirt Town\<account>\log\run.*.log`, lines starting `mod:`. Check it against the limits in [OFFICIAL_MODS.md](OFFICIAL_MODS.md#the-games-limits) |
+| a friend cannot join your session | every player needs the same mods, file for file: compare the content codes on the MODS page. On staging 0.2.0 both must be on 0.2.0 |
+
 ## Still stuck
 
-Open an [issue](https://github.com/veilednet/DirtTownModLoader/issues) with your `mods\modloader.log`, your
-and your `mod.toml` (the log has your game build and branch).
+Open an [issue](https://github.com/veilednet/DirtTownModLoader/issues) with your `mods\modloader.log` and your
+`mod.toml` (the log has your game build and branch).

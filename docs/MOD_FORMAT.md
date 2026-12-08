@@ -18,9 +18,10 @@ first mod in 15 minutes); for code mods, `CODE_MODS.md`; for models, `MODELS.md`
 - If something is wrong (a game build the loader or a mod is not made for, a mod needs a newer loader, a zip is damaged, a mod was made for
   another loader), a message box says so **once**. `mods\modloader.log` has the details.
 
-Machines, the F10 spawner, the store rows and code mods' events need the game build the loader is made for, 0.1.0
-9b728dc85f75 (on both the public and staging branches). File-only mods (maps, textures, data tweaks) work on any
-build. See [GAME_VERSIONS.md](GAME_VERSIONS.md).
+Machines from `[[catalog]]` rows and the store rows need the public build 0.1.0 9b728dc85f75. The F10 spawner and code
+mods' events work on every build the loader knows (also staging d688fe6ae923 and 0.2.0 6567e33bb70c); on staging,
+machines are made in the game's own format ([OFFICIAL_MODS.md](OFFICIAL_MODS.md)). File-only mods (maps, textures,
+data tweaks) work on any build. See [GAME_VERSIONS.md](GAME_VERSIONS.md).
 
 ## For modders
 
@@ -57,6 +58,8 @@ machines\, ui\, sounds\, ...      game data files, by the same path as in the ga
                                   the same path replaces the game's file, a new path adds one)
 override\<data path>              the same, as a folder of its own (see below)
 sites\<site>\<site>.toml          a site, copied into every player profile (removed again with the mod)
+official\<folder>\                the mod's machines in the game's own format, copied to the game's mods folder
+                                  on d688fe6ae923 and later (OFFICIAL_MODS.md); the mod is then handed to the game whole
 *.dll                             code, loaded at start (only the mod's top folder); see "Code mods" below
 README.txt, README.md, docs\      never served as game files
 ```
@@ -187,8 +190,9 @@ A `mod.toml` that is not valid TOML is not used (the log names the line), and ne
   `mod_configs\*.ini` (the loader writes those; a shipped one would overwrite the player's keys on every update).
 - **Don't patch the game's code from a mod DLL.** Ask the loader for events instead (below); then two mods
   never fight over the same bytes, and a game update only needs a new loader.
-- **Put vehicles in `[[catalog]]` rows**, not as rows in a site file: catalog rows work on every map, are
-  bought in the store, and do not collide with a map's own machines.
+- **Put vehicles in `[[catalog]]` rows** on public 9b728dc85f75 (on staging, in the game's own format in
+  `official\`), not as rows in a site file: they work on every map, are bought in the store or the station, and do
+  not collide with a map's own machines.
 - **Ship your source files** (meshes, textures, tomls) as plain files, so other people can learn from them and
   fix them when the game updates.
 - **Declare `loader = "x.y"`** when you use something new; then players with an old loader get a clear message
@@ -221,18 +225,18 @@ stops calling a callback after five faults; the log says so.
 
 ### Notes on screen
 
-When the game starts, the loader puts a note at the top of the screen ("Mod Loader 2.0.4 loaded - 12 mods").
+When the game starts, the loader puts a note at the top of the screen ("Mod Loader 2.2.0 loaded - 12 mods").
 A code mod that shows its own notes at the top uses `ml->Toast`, or starts them at `ml->NoticeBottom()`.
 `version.dll` also exports, for mods without the SDK:
 
 ```c
 float ModLoaderNoticeBottom(void);   // > 0: start your notes at this y (pixels); -1: the loader's note is still
                                      // to come, leave one note's room at the top; 0: the top is free
-const char* ModLoaderVersion(void);  // "2.0.4"
+const char* ModLoaderVersion(void);  // "2.2.0"
 ```
 
 ### Versions
 
 The loader's version is on the first line of `mods\modloader.log`, on the main menu's bottom line ("Mod Loader
-active - v2.0.4 - 12 mods installed") and under `version.dll` > Properties > Details. A `mods\*\loader\version.dll`
+active - v2.2.0 - 12 mods installed") and under `version.dll` > Properties > Details. A `mods\*\loader\version.dll`
 that is newer than the running one replaces it for the next start.

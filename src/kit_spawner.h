@@ -13,6 +13,12 @@ namespace kit::spawner {
 // False (and the kit's F6 menu stays) when the game's ImGui is not the one this was built against.
 bool Init(uint8_t* ib, const uint8_t* rows, uint32_t n, const std::vector<std::string>& modOf, const std::vector<std::string>& clsOf,
           void* order, LogFn log);
+// the light hooks of a newer game (kit.cpp PatchLight): where that build keeps its ImGui
+struct LightImGui { uint32_t gimgui, alloc_fn, free_fn, alloc_user, set_next_size, create_ctx; };
+bool InitLight(uint8_t* ib, const LightImGui& a, LogFn log);
+void LightSheet(bool on);                               // the sheet on the light build (F10): kit::bring has this build
+bool LightSheetOn();
+uint32_t GImGuiRva();
 bool On();
 uint8_t* Image();                                       // the game's image (null before Init)
 const char* KeyName();

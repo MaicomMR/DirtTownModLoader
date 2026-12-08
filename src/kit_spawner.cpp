@@ -16,6 +16,7 @@
 #include <windows.h>
 #include <algorithm>
 #include <cmath>
+#include <cstdarg>
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -31,10 +32,12 @@ static_assert(offsetof(ImGuiContext, IO) == 0x30 && offsetof(ImGuiContext, Curre
 
 namespace kit::spawner {
 namespace {
-// ---- the game build's ImGui (9b728dc85f75)
-constexpr uint32_t kGImGui = 0x27AF508;                  // ImGuiContext* GImGui
-constexpr uint32_t kAllocFn = 0x1B687B8, kFreeFn = 0x1B687B0, kAllocUser = 0x27AF580;
-constexpr uint32_t kSetNextSize = 0x17DC7D0, kCreateCtx = 0x182EA0E;
+// ---- the game build's ImGui (9b728dc85f75; InitLight sets another build's)
+uint32_t kGImGui = 0x27AF508;                            // ImGuiContext* GImGui
+uint32_t kAllocFn = 0x1B687B8, kFreeFn = 0x1B687B0, kAllocUser = 0x27AF580;
+uint32_t kSetNextSize = 0x17DC7D0, kCreateCtx = 0x182EA0E;
+bool g_light = false;                                    // the light hooks (a game build with its own mods)
+bool g_lightSheet = false;                               // and the sheet works there (kit::bring::InitLight)
 
 LogFn Log = [](const char*, ...) {};
 uint8_t* g_ib;
@@ -145,6 +148,21 @@ void Sub(const char* title) {                                  // small caps hea
     dl->AddText(p, kMuted, up);
     Leader(dl, p.x + ts.x + 10 * S(), p.x + full, p.y + ts.y * 0.58f, 0.32f);
     ImGui::Dummy(ImVec2(full, ts.y + 2 * S()));
+}
+
+// text wrapped at spaces only (ImGui's own wrap can split the last word, "your" / "s", at the paper's edge)
+void WordWrap(const char* t, float width) {
+    std::string line;
+    const char* p = t;
+    while (*p) {
+        const char* e = p; while (*e && *e != ' ') e++;
+        std::string word(p, e);
+        std::string tryLine = line.empty() ? word : line + " " + word;
+        if (!line.empty() && ImGui::CalcTextSize(tryLine.c_str()).x > width) { ImGui::TextUnformatted(line.c_str()); line = word; }
+        else line = tryLine;
+        p = *e ? e + 1 : e;
+    }
+    if (!line.empty()) ImGui::TextUnformatted(line.c_str());
 }
 
 // ---- the sheet
@@ -274,8 +292,9 @@ void Order(std::uintptr_t site, const Row& r) {
         }
     }
     const bool own = !r.cls.empty(), had = own && kit::bring::Owned(site, r.name);
-    // "Bring to me" from the seat of a machine: the game refuses it, the kit brings it
-    if (!g_deliver && kind != 2 && own) {
+    // "Bring to me" from the seat of a machine: the game refuses it, the kit brings it. Trailers too where the game's
+    // order brings them (staging); the kit's F6 path spawns those itself
+    if (!g_deliver && (kind != 2 || g_light) && own) {
         char made[32] = "";
         const int se = kit::bring::Seated(site, r.name, r.cls.c_str(), kind, made, sizeof made, why, sizeof why);
         if (se != 0) {
@@ -294,7 +313,8 @@ void Order(std::uintptr_t site, const Row& r) {
     }
     if (own && !had) kit::bring::Own(site, r.name);
     const uint64_t before = kit::bring::Machines(site);
-    KitCallOrder(site, r.row, flags);
+    if (g_light) kit::bring::Order(site, r.name, flags);   // the station's order, as the kit's F6 menu sends it
+    else KitCallOrder(site, r.row, flags);
     const uint64_t after = kit::bring::Machines(site);
     g_noteAt = GetTickCount64();
     if (before == UINT64_MAX || after == UINT64_MAX || after > before) {
@@ -314,7 +334,140 @@ void Order(std::uintptr_t site, const Row& r) {
     Log("spawner: %s (%s), nothing new came: %s", r.display, r.name, why);
 }
 
+// the light build: the rows are the station's catalog (the game's own, then its mods' items), read once in a site
+// (the game builds it once, after the mods are loaded)
+void LightRows(std::uintptr_t site) {
+    static uint32_t have = 0;
+    if (!site) return;
+    const uint8_t* rows = nullptr; uint32_t stock = 0;
+    const uint32_t n = kit::bring::Catalog(&rows, &stock);
+    if (!rows || n == have) return;
+    have = n;
+    g_rows.clear();
+    for (uint32_t i = 0; i < n; i++) {
+        const uint8_t* r = rows + i * 0x20;
+        Row x{ r, *(const char* const*)r, *(const char* const*)(r + 8), *(const uint64_t*)(r + 0x18) & 0xFFFF, i < stock ? "" : "mod", "" };
+        if (!x.name || !x.display || !*x.name) continue;
+        if (x.type != 0x100 && x.type != 0x101 && x.type != 0x102 && x.type != 0x1) continue;
+        x.cls = x.name;                                  // a row's name is its kind (a mod's item: its id)
+        g_rows.push_back(x);
+    }
+    Log("spawner: the station's catalog: %u rows (%u from mods), %zu on the sheet", n, n > stock ? n - stock : 0, g_rows.size());
+}
+
+// ---- the self-test: mods\spawner_test.txt (any text; "attachments" in it adds the attachment rows) starts it in a site.
+// Each machine and trailer row, one after the other, the way the sheet does it: Bring to me, then 3 s later Remove,
+// then 3 s later a look at what is left. One line per row in mods\spawner_test_result.txt and the log ("spawntest:").
+// PASS: something came (or yours was brought), and after Remove what came is gone, or the note says the game keeps it.
+struct SelfTest {
+    bool on = false; size_t next = 0; int phase = 0; ULONGLONG at = 0; int saveDeliver = 0;
+    bool attachments = false; int pass = 0, fail = 0, skip = 0;
+    std::vector<size_t> todo; std::string before, ordered, removed, made; FILE* out = nullptr;
+};
+SelfTest g_st;
+std::string GameDir() {
+    char exe[MAX_PATH] = ""; GetModuleFileNameA(nullptr, exe, MAX_PATH);
+    std::string d = exe; return d.substr(0, d.find_last_of("\\/") + 1);
+}
+std::vector<std::string> NameList(std::uintptr_t site) {
+    static char buf[65536];
+    std::vector<std::string> v;
+    if (!kit::bring::Names(site, buf, sizeof buf)) return v;
+    for (char *p = buf, *e; *p; p = e + 1) { e = strchr(p, '\n'); if (!e) break; v.emplace_back(p, e); }
+    return v;
+}
+std::string NewNames(const std::string& before, const std::vector<std::string>& now) {
+    std::string r;
+    for (auto& n : now) if (before.find("\n" + n + "\n") == std::string::npos) r += (r.empty() ? "" : ", ") + n;
+    return r;
+}
+std::string Joined(const std::vector<std::string>& v) { std::string s = "\n"; for (auto& n : v) s += n + "\n"; return s; }
+void TestLine(const char* fmt, ...) {
+    char t[640]; va_list a; va_start(a, fmt); vsnprintf(t, sizeof t, fmt, a); va_end(a);
+    Log("spawntest: %s", t);
+    if (g_st.out) { fprintf(g_st.out, "%s\n", t); fflush(g_st.out); }
+}
+void SelfTestStart(std::uintptr_t site, const std::string& args) {
+    if (g_light) LightRows(site);
+    g_st = SelfTest{};
+    g_st.attachments = args.find("attachments") != std::string::npos;
+    for (size_t i = 0; i < g_rows.size(); i++) {
+        const Row& r = g_rows[i];
+        if (r.cls.empty() || r.type == 0x1) continue;                      // loose boxes: not on the board
+        if (r.type == 0x101 && !g_st.attachments) continue;
+        g_st.todo.push_back(i);
+    }
+    g_st.out = fopen((GameDir() + "mods\\spawner_test_result.txt").c_str(), "wb");
+    g_st.saveDeliver = g_deliver; g_deliver = 0;
+    g_st.on = true; g_st.at = GetTickCount64();
+    TestLine("Dirt Town spawner self-test: %zu rows (%s), %s", g_st.todo.size(),
+             g_st.attachments ? "machines, attachments, trailers" : "machines and trailers",
+             kit::bring::OnFoot(site) ? "on foot" : "SEATED (the test is meant on foot)");
+}
+void SelfTestStep(std::uintptr_t site) {
+    if (!g_st.on || GetTickCount64() < g_st.at) return;
+    if (!site) { TestLine("left the site: stopped after %zu rows", g_st.next); g_st.on = false; }
+    else if (g_st.next >= g_st.todo.size()) {
+        TestLine("done: %d PASS, %d FAIL, %d SKIP (the game cannot spawn those)", g_st.pass, g_st.fail, g_st.skip);
+        g_st.on = false;
+    }
+    if (!g_st.on) { g_deliver = g_st.saveDeliver; if (g_st.out) fclose(g_st.out); g_st.out = nullptr; return; }
+    const Row& r = g_rows[g_st.todo[g_st.next]];
+    if (g_st.phase == 0) {                                 // bring to me
+        g_st.before = Joined(NameList(site));
+        g_note[0] = 0;
+        Order(site, r);
+        g_st.ordered = g_note;
+        g_st.phase = 1; g_st.at = GetTickCount64() + 3000;
+    } else if (g_st.phase == 1) {                          // what came, then remove
+        if (strstr(g_st.ordered.c_str(), "cannot spawn this one")) {    // the game's own limit: nothing to remove
+            g_st.skip++;
+            TestLine("SKIP  %-22s %-18s | %s", r.display, r.name, g_st.ordered.c_str());
+            g_st.next++; g_st.phase = 0; g_st.at = GetTickCount64() + 1000;
+            return;
+        }
+        g_st.made = NewNames(g_st.before, NameList(site));
+        g_note[0] = 0;
+        Remove(site, r);
+        g_st.removed = g_note;
+        g_st.phase = 2; g_st.at = GetTickCount64() + 3000;
+    } else {                                               // what is left
+        const std::string now = Joined(NameList(site));
+        std::string left;
+        for (size_t p = 0, q; p < g_st.made.size(); p = q + 2) {
+            q = g_st.made.find(", ", p); if (q == std::string::npos) q = g_st.made.size();
+            std::string n = g_st.made.substr(p, q - p);
+            if (now.find("\n" + n + "\n") != std::string::npos) left += (left.empty() ? "" : ", ") + n;
+        }
+        const bool came = !g_st.made.empty() || strstr(g_st.ordered.c_str(), "yours was") || strstr(g_st.ordered.c_str(), "brought") ||
+                          strstr(g_st.ordered.c_str(), "site's own one is here");
+        const bool keeps = strstr(g_st.removed.c_str(), "it stays") != nullptr;
+        const bool ok = came && (left.empty() || keeps) && !strstr(g_st.removed.c_str(), "not removed") &&
+                        !strstr(g_st.removed.c_str(), "failed") && !strstr(g_st.removed.c_str(), "would not");
+        (ok ? g_st.pass : g_st.fail)++;
+        TestLine("%s  %-22s %-18s | order: %s | came: %s | remove: %s | left: %s", ok ? "PASS" : "FAIL",
+                 r.display, r.name, g_st.ordered.c_str(), g_st.made.empty() ? "-" : g_st.made.c_str(), g_st.removed.c_str(),
+                 left.empty() ? "-" : left.c_str());
+        g_st.next++; g_st.phase = 0; g_st.at = GetTickCount64() + 1000;
+    }
+}
+void SelfTestPoll(std::uintptr_t site) {
+    static ULONGLONG lastLook = 0;
+    if (g_st.on) { SelfTestStep(site); return; }
+    if (!site || GetTickCount64() - lastLook < 1000) return;
+    lastLook = GetTickCount64();
+    const std::string path = GameDir() + "mods\\spawner_test.txt";
+    FILE* f = fopen(path.c_str(), "rb");
+    if (!f) return;
+    char buf[256] = ""; size_t n = fread(buf, 1, sizeof buf - 1, f); buf[n] = 0; fclose(f);
+    const std::string done = GameDir() + "mods\\spawner_test.done";
+    DeleteFileA(done.c_str()); MoveFileA(path.c_str(), done.c_str());
+    if (g_light && !g_lightSheet) { Log("spawntest: the spawner is off on this build: no test"); return; }
+    SelfTestStart(site, buf);
+}
+
 void Sheet(std::uintptr_t site) {
+    if (g_light) LightRows(site);
     ImGuiIO& io = ImGui::GetIO();
     const ImVec2 disp = io.DisplaySize;
     const float k = g_k, clipRoom = 26.0f * k;
@@ -378,7 +531,8 @@ void Sheet(std::uintptr_t site) {
         const char* tips[] = { "Spawn it next to you (it is yours from then on). Yours is out: it comes to you; again: another one",
                                "Spawn it at the forward station (it is yours from then on). Yours is out: it goes to the station",
                                "Send yours back to the depot: still yours, the forward station's board brings it out again",
-                               "Mods' machines: send yours back and it is no longer yours (gone from the board)" };
+                               g_light ? "Send yours back and it is no longer yours (gone from the board)"
+                                       : "Mods' machines: send yours back and it is no longer yours (gone from the board)" };
         float gap = 5 * k, total = 0;
         for (int i = 0; i < 4; i++) total += (i ? gap : 0) + ButtonW(opts[i], kCaps * 0.88f);
         ImVec2 p = ImGui::GetCursorScreenPos(); float full = ImGui::GetContentRegionAvail().x, bh = std::floor(24 * k);
@@ -458,7 +612,7 @@ void Sheet(std::uintptr_t site) {
                 }
                 ImGui::SetCursorScreenPos(ImVec2(p.x + full - bw, p.y + std::floor((rh - bh) * 0.5f)));
                 // Remove is for mods' rows: the game's own come back from its owned file (classes you drove)
-                const bool off = !site || (g_deliver == 3 && (r.mod.empty() || r.cls.empty()));
+                const bool off = !site || (g_deliver == 3 && ((r.mod.empty() && !g_light) || r.cls.empty()));
                 if (off) ImGui::BeginDisabled();
                 if (Button(btn, ImVec2(bw, 0), false, kCaps * 0.88f, bh) && site) {
                     if (g_deliver == 2) SendBack(site, r); else if (g_deliver == 3) Remove(site, r); else Order(site, r);
@@ -484,7 +638,7 @@ void Sheet(std::uintptr_t site) {
         {   // two lines kept for the note, so a long one wraps instead of running off the paper
             Font f(fMono, kMono * 0.92f);
             const float y0 = ImGui::GetCursorPosY(), two = 2 * ImGui::GetTextLineHeight() + ImGui::GetStyle().ItemSpacing.y;
-            if (g_noteAt && GetTickCount64() - g_noteAt < 6000) ImGui::TextWrapped("%s", g_note);
+            if (g_noteAt && GetTickCount64() - g_noteAt < 6000) WordWrap(g_note, full);
             ImGui::SetCursorPosY(y0 + two);
         }
         p = ImGui::GetCursorScreenPos();
@@ -668,9 +822,10 @@ void FrameImpl(std::uintptr_t site) {
     // the key: mod_configs\mod_loader.ini (an edit there counts within a second)
     cfg::Hotkey spawnKey = cfg::Key("mod_loader", "spawner menu");
     snprintf(g_keyName, sizeof g_keyName, "%s", cfg::Name(spawnKey).c_str());
-    bool down = fg && cfg::Held(spawnKey);
+    bool down = fg && (!g_light || g_lightSheet) && cfg::Held(spawnKey);
     if (down && !last) g_spawnerOpen ^= 1;
     last = down;
+    SelfTestPoll(site);                                    // mods\spawner_test.txt: every row ordered and removed
     // passing notes: the mods' (ModLoaderApi Toast) and the water tanks' come up on the same slip
     if (const char* t = ml::TakeToast()) { snprintf(g_toast, sizeof g_toast, "%s", t); g_toastAt = GetTickCount64(); }
     {
@@ -752,6 +907,27 @@ bool Init(uint8_t* ib, const uint8_t* rows, uint32_t n, const std::vector<std::s
         (unsigned)std::count_if(modOf.begin(), modOf.end(), [](const std::string& s) { return !s.empty(); }));
     return true;
 }
+// the light hooks (kit.cpp PatchLight): the game's ImGui for the code mods' windows, the slips and the cards; the
+// sheet when kit::bring has this build (LightSheet)
+bool InitLight(uint8_t* ib, const LightImGui& a, LogFn log) {
+    Log = log; g_ib = ib;
+    kGImGui = a.gimgui; kAllocFn = a.alloc_fn; kFreeFn = a.free_fn; kAllocUser = a.alloc_user;
+    kSetNextSize = a.set_next_size; kCreateCtx = a.create_ctx;
+    bool ok = Bytes(kSetNextSize, "488b05........488b09838858200000024889887c200000") && Rip(kSetNextSize, kSetNextSize + 3, kSetNextSize + 7) == kGImGui &&
+              Bytes(kCreateCtx, "488b15........4889cbb9602d0000ff15........") && Rip(kCreateCtx, kCreateCtx + 3, kCreateCtx + 7) == kAllocUser &&
+              Rip(kCreateCtx, kCreateCtx + 17, kCreateCtx + 21) == kAllocFn;
+    if (!ok) { Log("spawner: the game's ImGui is not what it was built against: no windows of code mods"); g_ib = nullptr; return false; }
+    ImGui::SetAllocatorFunctions(*(ImGuiMemAllocFunc*)(ib + kAllocFn), *(ImGuiMemFreeFunc*)(ib + kFreeFn), *(void**)(ib + kAllocUser));
+    g_light = true;
+    g_on = true;
+    snprintf(g_keyName, sizeof g_keyName, "%s", cfg::Name(cfg::Key("mod_loader", "spawner menu")).c_str());
+    return true;
+}
+void LightSheet(bool on) {
+    g_lightSheet = on && g_light;
+    if (g_lightSheet) Log("spawner: on %s (the station's catalog, read in a site)", g_keyName);
+}
+uint32_t GImGuiRva() { return kGImGui; }
 bool On() { return g_on; }
 bool ImGuiInfo(MLImGui* out) {
     if (!g_on || !out) return false;
@@ -766,12 +942,13 @@ bool ImGuiInfo(MLImGui* out) {
     return true;
 }
 uint8_t* Image() { return g_ib; }
+bool LightSheetOn() { return g_lightSheet; }
 const char* KeyName() { return g_keyName; }
 }  // namespace kit::spawner
 
 static int g_hudFrame = -1;                               // the ImGui frame KitHudThunk last drew in
 static int ImGuiFrame() {
-    ImGuiContext* ctx = *(ImGuiContext**)(kit::spawner::Image() + 0x27AF508);
+    ImGuiContext* ctx = *(ImGuiContext**)(kit::spawner::Image() + kit::spawner::GImGuiRva());
     return ctx ? ctx->FrameCount : -1;
 }
 extern "C" void KitBringFrame(std::uintptr_t site);
@@ -780,11 +957,12 @@ extern "C" void KitHudLate(std::uintptr_t site) {        // the debug overlay is
     int f = -1;
     __try { f = ImGuiFrame(); } __except (EXCEPTION_EXECUTE_HANDLER) { return; }
     if (f == g_hudFrame) return;
-    KitBringFrame(site);
+    if (!kit::spawner::LightSheetOn()) KitBringFrame(site);   // (KitSpawnerFrame does it on the light build)
     KitSpawnerFrame(site);
 }
 extern "C" void KitSpawnerFrame(std::uintptr_t site) {
     if (!kit::spawner::On()) return;
     __try { g_hudFrame = ImGuiFrame(); } __except (EXCEPTION_EXECUTE_HANDLER) {}
+    if (kit::spawner::LightSheetOn()) KitBringFrame(site);   // (the full build's HUD thunk calls it itself)
     __try { kit::spawner::FrameImpl(site); } __except (EXCEPTION_EXECUTE_HANDLER) { g_spawnerOpen = 0; }
 }

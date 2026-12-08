@@ -28,12 +28,15 @@ PUBLIC g_kitVecFree, KitVoiceThunk, g_kitVoiceNext, KitSynthThunk, g_kitSynthNex
 PUBLIC KitCallOrder, KitStepThunk, g_kitStepNext, KitItemSpyThunk, g_kitItemOrig
 PUBLIC g_kitTipBack, g_kitOrderBack, g_kitHudNext, g_kitLooseFlag, g_kitTrailerBack
 PUBLIC KitHudLateThunk, g_kitLateNext
+PUBLIC KitHudThunkR15, KitHudLateThunkR15, KitMouseThunkBl, KitLightSprings, g_kitLightSprings
+PUBLIC KitHudThunkRdi, KitHudLateThunkRdi
 
 .data
 g_kitTipBack    dq 0            ; the game's box spawner, after the 7 bytes the jump replaced
 g_kitOrderBack  dq 0            ; the F6 menu's order(), after its loose-box check
 g_kitHudNext    dq 0            ; what the main loop's HUD call called before (the kit's menu hook)
 g_kitLateNext   dq 0            ; the main loop's call after the HUD (0xCC1800), made with the debug overlay on or off
+g_kitLightSprings dq 0        ; the game's springs (light hooks)
 g_kitLooseFlag  dq 0            ; address of the byte set while an F6 loose box is spawned
 g_kitTrailerBack dq 0           ; the trailer's init 0x400790
 g_kitStepNext   dq 0            ; PhysicsSystem::Update 0x1745780
@@ -347,5 +350,81 @@ KitItemSpyThunk PROC
     pop     rax
     jmp     qword ptr [g_kitItemOrig]
 KitItemSpyThunk ENDP
+
+
+; ---- the light hooks (game d688fe6ae923 and later, kit.cpp PatchLight): the main loop keeps the site in r15 there,
+; and the mouse flag in bl (it was rbx and sil). Same work as the thunks above.
+EXTERN KitLightTick:PROC        ; void (site): code mods' tick (kit.cpp)
+KitHudThunkR15 PROC
+    sub     rsp, 48h
+    mov     rax, qword ptr [rsp+48h+28h]
+    mov     qword ptr [rsp+20h], rax
+    call    qword ptr [g_kitHudNext]
+    mov     qword ptr [rsp+38h], rax
+    mov     rcx, r15
+    call    KitSpawnerFrame
+    mov     rax, qword ptr [rsp+38h]
+    add     rsp, 48h
+    ret
+KitHudThunkR15 ENDP
+
+KitHudLateThunkR15 PROC
+    sub     rsp, 38h
+    call    qword ptr [g_kitLateNext]
+    mov     qword ptr [rsp+28h], rax
+    mov     rcx, r15
+    call    KitHudLate
+    mov     rax, qword ptr [rsp+28h]
+    add     rsp, 38h
+    ret
+KitHudLateThunkR15 ENDP
+
+; game 6567e33bb70c: the main loop keeps the site in rdi
+KitHudThunkRdi PROC
+    sub     rsp, 48h
+    mov     rax, qword ptr [rsp+48h+28h]
+    mov     qword ptr [rsp+20h], rax
+    call    qword ptr [g_kitHudNext]
+    mov     qword ptr [rsp+38h], rax
+    mov     rcx, rdi
+    call    KitSpawnerFrame
+    mov     rax, qword ptr [rsp+38h]
+    add     rsp, 48h
+    ret
+KitHudThunkRdi ENDP
+
+KitHudLateThunkRdi PROC
+    sub     rsp, 38h
+    call    qword ptr [g_kitLateNext]
+    mov     qword ptr [rsp+28h], rax
+    mov     rcx, rdi
+    call    KitHudLate
+    mov     rax, qword ptr [rsp+28h]
+    add     rsp, 38h
+    ret
+KitHudLateThunkRdi ENDP
+
+; staging (light) hook: bl = 0 frees the mouse for the UI while a code mod's window or the spawner sheet is out
+KitMouseThunkBl PROC
+    cmp     byte ptr [g_modMouse], 0
+    jne     freebl
+    cmp     byte ptr [g_spawnerOpen], 0
+    je      @F
+freebl:
+    mov     bl, 0
+@@:
+    jmp     qword ptr [g_kitMouseNext]
+KitMouseThunkBl ENDP
+
+; the springs' calls (rcx = site): the game's springs, then the code mods' tick
+KitLightSprings PROC
+    push    rcx
+    sub     rsp, 20h
+    call    qword ptr [g_kitLightSprings]
+    mov     rcx, qword ptr [rsp+20h]
+    call    KitLightTick
+    add     rsp, 28h
+    ret
+KitLightSprings ENDP
 
 END

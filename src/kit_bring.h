@@ -16,12 +16,24 @@ namespace kit::bring {
 using LogFn = void (*)(const char*, ...);
 // checks the game's routines this uses; false = the F6 menu keeps the kit's own behaviour
 bool Init(std::uint8_t* ib, std::uint8_t* flag, LogFn log);
+// a game build with its own mods (kit.cpp PatchLight; id = its build id): the same, from that build's table, plus the
+// station's order and catalog for the spawner. false = not this build or its routines are not what was expected
+bool InitLight(std::uint8_t* ib, const char* id, LogFn log);
+// the station's order of a catalog row (flags: 1 bring to me, 0x10001 at the station), as the kit's F6 menu sends it
+bool Order(std::uintptr_t site, const char* row, std::uint32_t flags);
+// the station's catalog: rows of 0x20 bytes (name, display name, lower-case name, type: 0x100 machine, 0x101
+// attachment, 0x102 trailer); the first *stock are the game's own, the rest its mods' items. Returns the count
+std::uint32_t Catalog(const std::uint8_t** rows, std::uint32_t* stock);
 // once per game tick (after the springs): finishes a delivery made while seated
 void Tick(std::uintptr_t site);
 // where you are: the driven machine's position (driven = that machine) or the figure's on foot (driven = 0)
 bool Where(std::uintptr_t site, double& x, double& z, std::uintptr_t& driven);
 // how many machines the site has (UINT64_MAX when this cannot tell): the spawner counts before and after an order
 std::uint64_t Machines(std::uintptr_t site);
+// the names of the site's machines, "\n" after each (the spawner's self-test); false when this cannot tell
+bool Names(std::uintptr_t site, char* out, std::size_t n);
+// true when you are on foot (the spawner's self-test says so in its report)
+bool OnFoot(std::uintptr_t site);
 // an order brought nothing: why, in a few words for the spawner. kind 0 a machine, 1 an attachment: the game keeps one
 // of each of yours, so one already out on the site is brought to you (not one you sit in or one on a machine);
 // 2 a trailer or loose box. cls = the row's kind for the room check (the site's 16 buckets and beds; "" none)

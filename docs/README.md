@@ -17,6 +17,9 @@ a mod is a folder of files plus a short `mod.toml`. Code is only for new behavio
 | change a few lines of a big game file | [MAKING_MODS.md, step 9](MAKING_MODS.md#9-editing-a-game-file-instead-of-replacing-it) |
 | look up a `mod.toml` key | [MOD_FORMAT.md](MOD_FORMAT.md) |
 | write code: keys, windows, cards, my own logic | [CODE_MODS.md](CODE_MODS.md) |
+| use the loader from a Luau script, or add Luau functions from a code mod | [LUAU.md](LUAU.md) |
+| find where the game keeps a value (the F6 inspector) | [INSPECTOR.md](INSPECTOR.md) |
+| see what is coming next for modders | [ROADMAP.md](ROADMAP.md) |
 | find out why my mod does not show up or work | [TROUBLESHOOTING.md](TROUBLESHOOTING.md) |
 | port a mod made for another loader | [COMPATIBILITY.md](COMPATIBILITY.md) |
 | know which game builds and Steam branches mods work on, or say which ones my mod is for | [GAME_VERSIONS.md](GAME_VERSIONS.md) |

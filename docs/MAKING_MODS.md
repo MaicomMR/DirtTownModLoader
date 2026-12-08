@@ -436,7 +436,7 @@ Every log line that means something went wrong, with the fix, is in [TROUBLESHOO
   not in the mod`.
 - **A row without `display`**, or a row name another mod uses already.
 - **A trailer row name longer than 8 characters**: the spawner cannot spawn it.
-- **Too many rows**: 24 from all installed mods together.
+- **Too many rows**: 87 from all installed mods together (24 before loader 2.2.2).
 - **A TOML error** (a missing quote, a key after a `[[catalog]]` block that was meant for the top): the log names the
   line.
 - **A `find` text that is not there exactly once.**

@@ -99,7 +99,7 @@ static std::string Lower(std::string s) { for (auto& c : s) { c = (char)tolower(
 // At start the loader looks at every mods\*\loader\version.dll; when one is newer than itself it puts that one
 // in its place (it renames itself to version.dll.old, which the next start deletes). The newest loader always
 // wins, whatever order the mods were installed in, and it reads every mod the older ones did.
-#define LOADER_VERSION "2.2.0"
+#define LOADER_VERSION "2.3.0"
 static const char kVersionMark[] = "DT-MOD-LOADER-VERSION=" LOADER_VERSION ";";   // found in the file by the next loaders
 static HMODULE g_self;
 static const char* MyVersion() { return kVersionMark + sizeof "DT-MOD-LOADER-VERSION=" - 1; }   // "1.6.0;"

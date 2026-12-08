@@ -59,6 +59,7 @@ void Claim(std::uintptr_t site, std::uint64_t from, std::uint64_t to);
 bool ClaimRow(std::uintptr_t site, const char* row); // one of this row on the site (delivered_row first): false = none
 // yours of this row on the site sent back, then the row no longer yours (off the board); out says what happened
 bool Remove(std::uintptr_t site, const char* row, char* out, std::size_t n);
+int MoveTo(std::uintptr_t site, const char* name, float x, float z, float yawDeg);   // world.move (luau)
 // the mods' machine rows KitRowOf answers for (call once, before the calls go in); false = the game's row
 // function is not what was expected (then leave the calls alone)
 bool SetModRows(std::uint8_t* ib, const char* const* rows, std::size_t n);

@@ -1,8 +1,8 @@
 // What Windows shows under the file's Properties, Details: the loader's version, so players can tell two copies apart
 #include <winver.h>
 VS_VERSION_INFO VERSIONINFO
-FILEVERSION 2,2,0,0
-PRODUCTVERSION 2,2,0,0
+FILEVERSION 2,3,0,0
+PRODUCTVERSION 2,3,0,0
 FILEFLAGSMASK 0x3fL
 FILEFLAGS 0x0L
 FILEOS VOS_NT_WINDOWS32
@@ -15,9 +15,9 @@ BEGIN
         BEGIN
             VALUE "CompanyName", "veilednet"
             VALUE "FileDescription", "Dirt Town Mod Loader (shared by every mod; the newest one works for all)"
-            VALUE "FileVersion", "2.2.0"
+            VALUE "FileVersion", "2.3.0"
             VALUE "ProductName", "Dirt Town Mod Loader"
-            VALUE "ProductVersion", "2.2.0"
+            VALUE "ProductVersion", "2.3.0"
             VALUE "OriginalFilename", "version.dll"
             VALUE "InternalName", "dtmodloader"
             VALUE "LegalCopyright", "Copyright (c) 2026 veilednet, MIT License"

@@ -45,6 +45,7 @@ const char* const kKeyHelp =
 std::vector<FileDef> g_files = {
     { "mod_loader", "Mod loader settings", {
         { "spawner menu", "F10", "Opens and closes the spawner: every machine, attachment and trailer, the mods' ones first." },
+        { "inspector", "F6", "Opens and closes the inspector, a tool for mod makers: the site's machines and their memory, live. See docs/INSPECTOR.md." },
         { "tailgate lock", "Y", "In any hook truck: locks or lets go the tailgate of the dump body it carries. Let it go before you tip." },
         { "no machine limit", "true", "true: a site takes any number of machines, attachments and trailers. The game itself stops at 16 buckets, beds and hoppers; past 16 they work but do not carry dirt. false: the game's limit. Restart the game after changing it." },
     } },

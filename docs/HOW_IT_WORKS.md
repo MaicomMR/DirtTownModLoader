@@ -211,7 +211,7 @@ What the engine changes do:
   stock and variant machines share a site. Tractor variants get their own spec too (the tractor's file loader is
   routed like the kit's eleven others).
 - **Catalog rows.** The mods' `[[catalog]]` rows join the game's machine list after the 40 stock rows (no stock row
-  moves), for spawning, saves and the editor's spawn list. At most 24 rows from all mods together.
+  moves), for spawning, saves and the editor's spawn list. At most 87 rows from all mods together (the game walks 127 shop rows, 40 of them its own; before 2.2.2: 24).
 - **The forward station's board** walks the whole list, not only the first 40 rows (`src/kit_board.cpp`), so mods'
   machines you own are listed and brought out / sent back like stock ones.
 - **Mods' machines are their own rows** (`src/kit_bring.cpp`, `KitRowOf`). The game keeps, for every machine, the
@@ -246,7 +246,13 @@ What the engine changes do:
   spawns a mod trailer as its stock class under the row's name. The game's own order of such a row (the forward
   station's board: bring out a trailer you own) would hand the row's name to the spawn (0x102DDD0) as the kind, and
   the game stops on that ("delivered alone and is no implement kind"). `KitSpawnFix` (`src/kit.cpp`) sees every spawn
-  request first: the kind becomes the stock class, an empty name `<row>_<n>`.
+  request first: the kind becomes the stock class, an empty name `<row>_<n>`. The same goes for an attachment row
+  whose class is another (`class = "excavator_bucket"` under its own name, ordered from the shop): the game builds
+  an attachment only when the kind is one of its implement classes. With an order record (request +0x00) the game
+  takes the kind from the record's string, so that one is changed too; a class longer than 15 characters goes in
+  through the game's own string assign (0x1AFCCD0). The attachment is the game's own one of that class: the game
+  keeps one spec per attachment class per site (excavator_bucket: machines/excavator.toml), so a row's `kind` does
+  not give an attachment its own size on this build.
 - **Rows of another class.** A row whose class differs from its name makes that class spawnable on every map, so the
   spawner can make one by class (another one, or brought to you while seated). This also lets the game's own farm
   tractor spawn.

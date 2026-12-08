@@ -561,6 +561,73 @@ bool InstallOfficial(const std::string& mod, const fs::path& dir, const std::vec
 }
 }  // namespace
 
+namespace {
+// Since 0.2.0 the game has its own MODS button, and it shows its own mods folder (AppData\Roaming\Dirt Town\<id>\mods).
+// Players put the loader's mods there too, where the game refuses them ("mod.toml: format is missing") and the
+// loader never looks. A folder there that is a mod for this loader goes to <game>\mods before anything reads it.
+// The game's own mods have format = ... in their mod.toml and are never touched, nor the loader's copies (.modloader).
+std::vector<std::string> g_moved;                         // "name" moved to <game>\mods this start
+std::vector<std::string> g_stuck;                         // "name: why" left in the game's mods folder
+bool LoaderMod(const fs::path& d) {
+    std::error_code ec;
+    std::string v;
+    if (fs::is_regular_file(d / "mod.toml", ec)) return !TopKey(d / "mod.toml", "format", v);
+    if (IsModDir(d)) return true;                          // override\, sites\ or a code mod's .dll, no mod.toml
+    std::vector<fs::path> in;
+    NestedMods(d, 3, in);                                  // unzipped a folder too deep: only if all of them are ours
+    if (in.empty()) return false;
+    for (auto& m : in) if (TopKey(m / "mod.toml", "format", v)) return false;
+    return true;
+}
+bool CopyTree(const fs::path& from, const fs::path& to) {
+    std::error_code ec;
+    fs::create_directories(to, ec);
+    if (ec) return false;
+    for (auto& e : fs::directory_iterator(from, ec)) {
+        fs::path t = to / e.path().filename();
+        if (e.is_directory(ec)) { if (!CopyTree(e.path(), t)) return false; }
+        else if (!fs::copy_file(e.path(), t, fs::copy_options::overwrite_existing, ec)) return false;
+    }
+    return !ec;
+}
+void MoveFromGameFolders(const fs::path& root, const std::vector<fs::path>& gameMods) {
+    std::error_code ec;
+    for (auto& t : gameMods) {
+        std::vector<fs::path> found;
+        for (auto& e : fs::directory_iterator(t, ec))
+            if (e.is_directory(ec) && !Parked(e.path()) && !fs::exists(e.path() / ".modloader", ec) && LoaderMod(e.path()))
+                found.push_back(e.path());
+        for (auto& from : found) {
+            std::string nm = U8(from.filename()), here;
+            { auto w = fs::path(t).make_preferred().u8string(); here.assign(w.begin(), w.end()); }
+            fs::path to = root / from.filename();
+            if (fs::exists(to, ec)) {
+                Log("mods: %s is a mod for this loader in the game's own mods folder (%s), and mods\\%s is there too: that one "
+                    "is used, this one left where it is", nm.c_str(), U8(t).c_str(), nm.c_str());
+                g_stuck.push_back(nm + ": it is in mods too, that one is used (take this one out of " + here + ")");
+                continue;
+            }
+            std::error_code e1, e2;
+            fs::create_directories(root, e1);
+            fs::rename(from, to, e1);                      // the same drive: one step
+            if (e1) {                                      // another drive: copy, then take the old one away
+                if (CopyTree(from, to)) fs::remove_all(from, e2);
+                else { fs::remove_all(to, e2); e2 = std::make_error_code(std::errc::io_error); }
+                if (fs::exists(from, e1) && !fs::exists(to, e1)) {
+                    Log("mods: %s is a mod for this loader in the game's own mods folder (%s): moving it to mods FAILED, "
+                        "move it there yourself", nm.c_str(), U8(t).c_str());
+                    g_stuck.push_back(nm + ": could not be moved, move it from " + here + " to mods yourself");
+                    continue;
+                }
+            }
+            Log("mods: %s was in the game's own mods folder (%s), where the game refuses it and the loader does not look: "
+                "moved to %s", nm.c_str(), U8(t).c_str(), U8(to).c_str());
+            g_moved.push_back(nm);
+        }
+    }
+}
+}  // namespace
+
 bool GameHasMods() { return g_gameMods; }
 const std::vector<std::string>& OfficialCopies() { return g_official; }
 
@@ -579,6 +646,8 @@ void Prepare(const fs::path& game, const char* loaderVersion, LogFn log) {
     std::error_code ec;
     fs::path root = game / "mods";
     fs::remove(root / "modloader_branch.txt", ec);         // 1.8's notice marker (modloader_notices.txt now)
+    g_moved.clear(); g_stuck.clear();
+    MoveFromGameFolders(root, gameMods);
 
     struct Mod { std::string name, low; fs::path dir; std::string zip; };
     std::vector<Mod> all;
@@ -633,17 +702,19 @@ void Prepare(const fs::path& game, const char* loaderVersion, LogFn log) {
     for (auto& m : all) {
         fs::path toml = m.dir / "mod.toml";
         std::string v, from = m.zip.empty() ? "" : " (from " + m.zip + ")";
-        if (fs::is_regular_file(toml, ec)) {
-            if (TopKey(toml, "enabled", v) && Lower(v) == "false") { Log("mod %s%s: enabled = false, not loaded", m.name.c_str(), from.c_str()); continue; }
-            if (g_gameMods && fs::is_directory(m.dir / "official", ec)) {
-                if (gameMods.empty())
-                    Log("mod %s%s: the game's mods folder is not there yet (the game makes it on its first start): start the game again", m.name.c_str(), from.c_str());
-                if (InstallOfficial(m.name, m.dir, gameMods, mine)) {
-                    Log("mod %s%s: the game loads its machines itself; the loader's version of it is not loaded", m.name.c_str(), from.c_str());
-                    ++g_handed;
-                    continue;
-                }
+        bool hasToml = fs::is_regular_file(toml, ec);
+        if (hasToml && TopKey(toml, "enabled", v) && Lower(v) == "false") { Log("mod %s%s: enabled = false, not loaded", m.name.c_str(), from.c_str()); continue; }
+        // official\<folder>\ goes to the game whether or not the mod has a mod.toml of its own beside it
+        if (g_gameMods && fs::is_directory(m.dir / "official", ec)) {
+            if (gameMods.empty())
+                Log("mod %s%s: the game's mods folder is not there yet (the game makes it on its first start): start the game again", m.name.c_str(), from.c_str());
+            if (InstallOfficial(m.name, m.dir, gameMods, mine)) {
+                Log("mod %s%s: the game loads its machines itself; the loader's version of it is not loaded", m.name.c_str(), from.c_str());
+                ++g_handed;
+                continue;
             }
+        }
+        if (hasToml) {
             if (TopKey(toml, "loader", v) && VersionKey(v.c_str()) > g_mine) {
                 Log("mod %s%s: needs loader %s or newer (this is %s), not loaded", m.name.c_str(), from.c_str(), v.c_str(), g_mineText.c_str());
                 g_late.push_back({ m.name, VersionKey(v.c_str()), v });
@@ -721,6 +792,19 @@ void Report(int updatedTo) {
         t += "\n\nOnly one mod loader can run at a time (each is a version.dll next to dirttown.exe). Mods made for this one "
              "are folders or zips in mods with a mod.toml.";
         Notice(key, t);
+    }
+    const char* where = "\n\nThe game's MODS button only lists mods in the game's own format. Mods for this loader go in the mods "
+                        "folder next to dirttown.exe (Steam: right-click Dirt Town > Manage > Browse local files).";
+    if (!g_moved.empty()) {
+        std::string t = "These mods were in the game's own mods folder (AppData), where the game does not load them. They are "
+                        "moved to the mods folder next to dirttown.exe now, and load from there:\n", key = "moved";
+        for (auto& m : g_moved) { t += "\n  - " + m; key += "|" + m; }
+        Notice(key, t + where);
+    }
+    if (!g_stuck.empty()) {
+        std::string t = "These mods are in the game's own mods folder (AppData), where the game does not load them:\n", key = "stuck";
+        for (auto& m : g_stuck) { t += "\n  - " + m; key += "|" + m.substr(0, m.find(':')); }
+        Notice(key, t + where);
     }
     if (!g_broken.empty()) {
         std::string t = "These zips in mods could not be used:\n", key = "broken";

@@ -47,6 +47,8 @@ A message box in the game shows each problem **once**. To see the messages again
 | log line | what it means and what to do |
 |---|---|
 | *(nothing about your mod)* | its name starts with `_` or `.` (parked), or it is more than three folders deep. Since 2.1.4 a mod one or two folders too deep (`mods\MyMod\my_mod\mod.toml`) is found: the log says `is a folder in a folder` |
+| *(the game's MODS button lists it as refused: `mod.toml: format is missing`)* | it is in the game's own mods folder (`AppData\Roaming\Dirt Town\<id>\mods`), which only takes mods in the game's own format. Mods for this loader go in `mods` next to `dirttown.exe`. Since 2.2.1 the loader moves them there at the next start: the log says `was in the game's own mods folder ... moved to` |
+| `mods: X is a mod for this loader in the game's own mods folder (...), and mods\X is there too` | the same mod is in both folders: the one in `mods` next to `dirttown.exe` is used. Delete the one in AppData |
 | `mods: X.zip holds no mod this loader reads (no mod.toml, override\, sites\ or .dll in it)` | the zip has your files but no `mod.toml` next to them. Add a `mod.toml` with a `name` line |
 | `mods: X.zip not used: ...` | a broken zip, a password, or a packing method other than stored / Deflate. Zip it again with Windows or 7-Zip (zip, Deflate) |
 | `mods: X.zip: ... skipped (a path that leaves its folder)` | a path with `..` in the zip |
@@ -68,7 +70,7 @@ A message box in the game shows each problem **once**. To see the messages again
 | `kit mod X: catalog Y skipped: machines/<class>_<kind>.toml is not in the mod` | `class = "hooklift"` with `kind = "mytruck"` needs exactly `machines/hooklift_mytruck.toml` in your mod |
 | `kit mod X: catalog Y skipped: trailer = "<file>" needs type = "towed" and machines/<file> in the mod` | a trailer row needs both |
 | `kit mod X: catalog Y skipped: machines/lowboy.toml has no name = "..." or no [frame] eye` | the trailer's file must start with `name = "<class>"` and have a `[frame]` with `eye = [x, y, z]` |
-| `kit mod X: catalog Y skipped: too many catalog entries (24 at most)` | all installed mods together have more than 24 rows |
+| `kit mod X: catalog Y skipped: too many catalog entries (87 at most)` | all installed mods together have more than 87 rows (loaders before 2.2.2: 24). The game walks 127 shop rows at most, 40 of them its own |
 | `kit mod X: trailer Y: the F6 menu spawns trailers whose row name has at most 8 characters` | shorten the trailer's row name ("F6 menu" is the log's old name for the spawner's order path, now F10) |
 | `kit mod X: loose box Y: too many loose boxes` | more than 16 loose boxes from all mods |
 | `kit: X, edit on F: the text to find occurs 0 times (needs exactly 1), edit skipped` | a `[[site_edit]] find` text is not in the file exactly once. Copy it from the game's file (`dt_files.py get F`), including spaces |

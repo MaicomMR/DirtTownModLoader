@@ -25,6 +25,12 @@ void EngineOn();
 // loader has no figures for (Controlled and PlayerPos then answer 0).
 void SetSite(bool known, std::uint32_t machines, std::uint32_t seat, std::uint32_t player, std::uint32_t walkers);
 
+// the site's machine list (the inspector): count, the n-th machine (0 past the end), any machine's position
+int MachineCount(std::uintptr_t site);
+std::uintptr_t Machine(std::uintptr_t site, int n);
+bool MachinePos(std::uintptr_t machine, double xyz[3]);
+std::uint32_t SiteMachinesOffset();
+
 // the hooks
 void Tick(std::uintptr_t site);
 void Frame(std::uintptr_t site);

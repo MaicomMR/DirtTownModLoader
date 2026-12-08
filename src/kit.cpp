@@ -54,6 +54,12 @@ namespace fs = std::filesystem;
 // box a truck spawns with is named <truck>_<box> (0xEDD550), so a W900's own box holds "w900" anyway, and a
 // saved box keeps its name (the save loader passes no carrier). A stock box stays a stock box on any truck.
 struct GStr { const char* p; uint64_t n; };              // the game's std::string (libstdc++): pointer, length
+// The catalog's tables (rows, aliases, the spawn list's classes and groups, their names) live in a block of their own
+// after the kit's code and stubs (X + 0x5000), not in the kit's .dtvar layout, whose room held 24 mods' rows. The
+// game bounds its catalog loops with one signed byte (cmp reg, 0x28: CAT_CMP), so 127 rows in all is the most it
+// walks: the game's 40 and 87 of mods. The forward station's board takes 127 too (kit_board.cpp).
+constexpr uint32_t kCatTotalMax = 127, kCatModMax = kCatTotalMax - 40;
+constexpr uint32_t TB_CAT = 0x0, TB_ALIAS = 0x1000, TB_CLS = 0x3C00, TB_GRP = 0x4C00, TB_STR = 0x5000, kTabSize = 0x9000;
 struct KitBox { char token[4]; uint64_t prefix; const char* row; uint32_t len; };
 static KitBox g_kitBox[16];
 static int g_kitBoxes = 0;
@@ -141,36 +147,62 @@ extern "C" uint64_t KitBoxPrefix(const char* row) {
     return 0;
 }
 
-// The game's spawn (0x102DDD0, request: kind std::string at +0x08, name std::string at +0x38) stops the game with
-// "'lowboy' is delivered alone and is no implement kind" when a mod trailer's row name comes as the kind. The F10
-// spawner never sends one, but the game's own order does: the forward station's board (bring out a trailer you own),
-// other mod menus. Such a request goes as the trailer's stock class instead; an empty name becomes <row>_<n> so the
-// trailer factory hook still gives it the mod's spec (a name the caller gave stays: <row> or <row>_N get the spec).
+// The game's spawn (0x102DDD0) stops the game with "'lowboy' is delivered alone and is no implement kind" when a
+// mod row's own name comes as the kind: it builds only the game's own classes (its 40 class rows; an attachment only
+// when its class is an implement there). The request: +0x00 an order record or null, +0x08 kind std::string, +0x38
+// name std::string. With a record the kind is the record's string at +0x00 (buffer or capacity at +0x10), without
+// one the request's own. The F10 spawner never sends a row name, but the game's own order does: the shop (an
+// attachment of a mod), the forward station's board (bring out a trailer you own), other mod menus. Such a request
+// goes as the row's stock class instead; an empty name becomes <row>_<n>, so the trailer factory hook still gives a
+// trailer the mod's spec (a name the caller gave stays: <row> or <row>_N get the spec).
+// Mods' trailers: g_kitTow. Attachments of mods whose class is another (a bigger excavator_bucket): g_kitAtt.
+struct KitAtt { std::string name, cls; };
+static std::vector<KitAtt> g_kitAtt;
 static kit::LogFn g_spawnLog = nullptr;                    // kit::Log, set where the spawn is patched
+// a libstdc++ string set to s: in its own storage when that holds it (the short-string buffer at +0x10, 15
+// characters, or a heap one whose capacity is at +0x10), else through the game's own assign 0x1AFCCD0
+// (std::string::_M_assign(this, const string&)), which allocates with the game's heap: "excavator_bucket" is 16.
+using KitAssignFn = void (*)(void* dst, const void* src);
+static KitAssignFn g_strAssign = nullptr;                  // set where the spawn is patched, after its bytes are checked
+static bool KitSetStr(uint8_t* str, const std::string& s) {
+    GStr* g = (GStr*)str;
+    const bool local = g->p == (const char*)(str + 0x10);
+    if (local ? s.size() <= 15 : *(uint64_t*)(str + 0x10) >= s.size()) {
+        memcpy((char*)g->p, s.c_str(), s.size() + 1); g->n = s.size();
+        return true;
+    }
+    if (!g_strAssign) return false;
+    GStr src{ s.c_str(), s.size() };
+    g_strAssign(str, &src);
+    return g->n == s.size() && !memcmp(g->p, s.data(), s.size());
+}
+static bool KitStrIs(const uint8_t* str, const std::string& s) {
+    const GStr* g = (const GStr*)str;
+    return g->p && g->n == s.size() && !memcmp(g->p, s.data(), s.size());
+}
 extern "C" void KitSpawnFix(uint8_t* req) {
     if (!g_spawnLog) return;
     kit::LogFn Log = g_spawnLog;
     __try {
-        GStr* kind = (GStr*)(req + 0x08);
-        if (!kind->p || kind->n == 0 || kind->n > 15) return;
-        for (auto& t : g_kitTow) {
-            if (t.name.size() != kind->n || memcmp(t.name.data(), kind->p, (size_t)kind->n) != 0) continue;
-            const size_t cl = t.cls.size();
-            // the class goes in the string's own buffer: the short-string one at +0x18, or a heap one whose
-            // capacity (at +0x18 then) holds it
-            const bool local = kind->p == (const char*)(req + 0x18);
-            if (cl > 15 || (!local && *(uint64_t*)(req + 0x18) < cl)) { Log("kit: a spawn of %s cannot go as %s", t.name.c_str(), t.cls.c_str()); return; }
-            memcpy((char*)kind->p, t.cls.c_str(), cl + 1); kind->n = cl;
-            GStr* name = (GStr*)(req + 0x38);
-            if (name->n == 0 && name->p == (const char*)(req + 0x48)) {
-                char nm[16];
-                snprintf(nm, sizeof nm, "%s_%u", t.name.c_str(), (unsigned)(GetTickCount() % 1000000u));
-                memcpy(req + 0x48, nm, strlen(nm) + 1); name->n = strlen(nm);
-            }
-            Log("kit: a spawn of %s (a mod's trailer) goes as a %s named %.*s", t.name.c_str(), t.cls.c_str(),
-                (int)name->n, name->p ? name->p : "");
-            return;
+        uint8_t* rec = *(uint8_t**)req;
+        uint8_t* kinds[2] = { rec, req + 0x08 };           // the record's kind first: the game goes by it when there is one
+        const std::string* row = nullptr; const std::string* cls = nullptr; const char* what = nullptr;
+        for (uint8_t* k : kinds) {
+            if (!k || row) continue;
+            for (auto& t : g_kitTow) if (KitStrIs(k, t.name)) { row = &t.name; cls = &t.cls; what = "a mod's trailer"; break; }
+            if (!row) for (auto& t : g_kitAtt) if (KitStrIs(k, t.name)) { row = &t.name; cls = &t.cls; what = "a mod's attachment"; break; }
         }
+        if (!row) return;
+        for (uint8_t* k : kinds)
+            if (k && KitStrIs(k, *row) && !KitSetStr(k, *cls)) { Log("kit: a spawn of %s cannot go as %s", row->c_str(), cls->c_str()); return; }
+        GStr* name = (GStr*)(req + 0x38);
+        if (name->n == 0 && name->p == (const char*)(req + 0x48)) {
+            char nm[16];
+            snprintf(nm, sizeof nm, "%s_%u", row->c_str(), (unsigned)(GetTickCount() % 1000000u));
+            memcpy(req + 0x48, nm, strlen(nm) + 1); name->n = strlen(nm);
+        }
+        Log("kit: a spawn of %s (%s) goes as its class %s, named %.*s", row->c_str(), what, cls->c_str(),
+            (int)name->n, name->p ? name->p : "");
     } __except (EXCEPTION_EXECUTE_HANDLER) {}
 }
 
@@ -583,7 +615,7 @@ void LoadMods(const fs::path& game, std::map<std::string, std::string>& over, Lo
                 else if (!c.trailer.empty() && (c.type != "towed" || (!mine.count(Lower("machines/" + c.trailer)) &&
                          !(loaderLayout && fs::is_regular_file(files / "machines" / P(c.trailer), ec)))))
                     why = "trailer = \"<file>\" needs type = \"towed\" and machines/<file> in the mod";
-                else if (g_cat.size() >= kit2::CAT_MAX - kit2::CAT_ROWS) why = "too many catalog entries (24 at most)";
+                else if (g_cat.size() >= kCatModMax) why = "too many catalog entries (87 at most)";
                 if (why) { Log("kit mod %s: catalog %s skipped: %s", name.c_str(), c.name.c_str(), why); continue; }
                 names.insert(c.name);
                 if (!c.trailer.empty()) {                // our own trailer spec (kit_models.cpp): one more file in the tractor's list
@@ -818,61 +850,73 @@ uint8_t* PatchImage(uint8_t* ib) {
     // ---- the kit's .dtvar section, in memory next to the game
     uint8_t* X = nullptr;
     for (uintptr_t a = ((uintptr_t)g_ib + kDtvarRva + 0xFFFF) & ~(uintptr_t)0xFFFF; a < (uintptr_t)g_ib + kDtvarRva + 0x20000000; a += 0x10000)
-        if ((X = (uint8_t*)VirtualAlloc((void*)a, kDtvarSize + 0x1000, MEM_RESERVE | MEM_COMMIT, PAGE_EXECUTE_READWRITE))) break;
-    if (!X || !Near(X, g_ib) || !Near(X + kDtvarSize + 0x1000, g_ib + TEXT_RVA)) { Log("kit: no memory near the game for the kit's code: engine changes NOT applied"); return nullptr; }
+        if ((X = (uint8_t*)VirtualAlloc((void*)a, kDtvarSize + 0x1000 + kTabSize, MEM_RESERVE | MEM_COMMIT, PAGE_EXECUTE_READWRITE))) break;
+    if (!X || !Near(X, g_ib) || !Near(X + kDtvarSize + 0x1000 + kTabSize, g_ib + TEXT_RVA)) { Log("kit: no memory near the game for the kit's code: engine changes NOT applied"); return nullptr; }
     std::vector<uint8_t> d(kDtvarSize, 0);
+    uint8_t* const T = X + kDtvarSize + 0x1000;          // the catalog's tables (after the stubs)
+    std::vector<uint8_t> t(kTabSize, 0);
     for (auto& pc : PIECES) memcpy(&d[pc.off], pc.p, pc.n);
     const int64_t delta = (X - g_ib) - (int64_t)kDtvarRva;            // how far the code moved, relative to the game
     for (auto f : FIXUPS) *(int32_t*)&d[f] = (int32_t)(*(int32_t*)&d[f] - delta);
     const uint64_t oldD = 0x140000000ull + kDtvarRva;
     for (auto f : ABSPTRS) *(uint64_t*)&d[f] = (uint64_t)X + (*(uint64_t*)&d[f] - oldD);
+    std::vector<uint32_t> aliasLeas;                    // lea r64, [rip + O_ALIAS_TAB] in the kit's code (5: alias, aliasb, look, edtick, box)
+    for (uint32_t i = 0; i + 7 <= kDtvarSize; i++)
+        if ((d[i] == 0x48 || d[i] == 0x4C) && d[i + 1] == 0x8D && (d[i + 2] & 0xC7) == 0x05 && (int64_t)i + 7 + *(int32_t*)&d[i + 3] == (int64_t)O_ALIAS_TAB)
+            aliasLeas.push_back(i);
+    if (aliasLeas.size() != 5) {
+        VirtualFree(X, 0, MEM_RELEASE);
+        Log("kit: the kit's alias code is not what was expected (%zu references): engine changes NOT applied", aliasLeas.size());
+        return nullptr;
+    }
     // the F6 menu tells mod rows from stock rows by the low 32 bits of the name pointer
     auto rdata = IMAGE_FIRST_SECTION(nt);
     uint64_t lo = UINT64_MAX;
     for (int i = 0; i < nt->FileHeader.NumberOfSections; i++) if (!(rdata[i].Characteristics & IMAGE_SCN_MEM_EXECUTE)) lo = std::min<uint64_t>(lo, (uint64_t)g_ib + rdata[i].VirtualAddress);
-    bool cmpOk = d[O_MENU_CMP - 2] == 0x81 && d[O_MENU_CMP - 1] == 0x3F && (lo >> 32) == (((uint64_t)X + kDtvarSize) >> 32);
+    bool cmpOk = d[O_MENU_CMP - 2] == 0x81 && d[O_MENU_CMP - 1] == 0x3F && (lo >> 32) == (((uint64_t)T + kTabSize) >> 32)
+              && ((uint64_t)X >> 32) == (((uint64_t)T + kTabSize) >> 32);
     if (cmpOk) *(uint32_t*)&d[O_MENU_CMP] = (uint32_t)(uint64_t)X;
     if (!cmpOk && menuOk) { menuOk = false; Log("kit: the F6 menu cannot tell mod rows from stock ones at this address: F6 menu off"); }
 
     // ---- catalog: the stock rows, then the mods' rows (no stock row moves or goes away)
-    uint32_t sp = O_STR;
+    uint32_t sp = TB_STR;
     bool full = false;
     auto put = [&](const std::string& s) -> std::pair<uint64_t, uint64_t> {
-        if (sp + s.size() + 1 > O_BOX) { full = true; return { 0, 0 }; }
-        memcpy(&d[sp], s.c_str(), s.size() + 1);
-        uint64_t p = (uint64_t)X + sp; sp += (uint32_t)s.size() + 1;
+        if (sp + s.size() + 1 > kTabSize) { full = true; return { 0, 0 }; }
+        memcpy(&t[sp], s.c_str(), s.size() + 1);
+        uint64_t p = (uint64_t)T + sp; sp += (uint32_t)s.size() + 1;
         return { p, s.size() };
     };
     auto lower = [](std::string s) { for (auto& c : s) c = (char)tolower((unsigned char)c); return s; };
     const uint32_t n = CAT_ROWS + (uint32_t)g_cat.size();
-    memcpy(&d[O_CAT], g_ib + CAT_VA, CAT_ROWS * 0x20);
-    memcpy(&d[O_CLS], g_ib + CLS_VA, CLS_ROWS * 0x20);
-    memcpy(&d[O_GRP], g_ib + GRP_VA, CLS_ROWS * 8);
+    memcpy(&t[TB_CAT], g_ib + CAT_VA, CAT_ROWS * 0x20);
+    memcpy(&t[TB_CLS], g_ib + CLS_VA, CLS_ROWS * 0x20);
+    memcpy(&t[TB_GRP], g_ib + GRP_VA, CLS_ROWS * 8);
     std::vector<std::string> clsNames;
     for (uint32_t i = 0; i < CLS_ROWS; i++) clsNames.push_back(*(const char**)(g_ib + CLS_VA + i * 0x20));
-    uint32_t alias = O_ALIAS_TAB, menuRows = 0;
+    uint32_t alias = TB_ALIAS, menuRows = 0;
     uint64_t itemPtr = 0, itemLen = 0, boxPtr = 0;
     std::vector<size_t> boxK;
-    g_kitBoxes = 0; g_kitTow.clear();
-    const uint32_t clsCap = (O_GRP - O_CLS) / 0x20, aliasEnd = O_CAT - 0x80;
+    g_kitBoxes = 0; g_kitTow.clear(); g_kitAtt.clear();
+    const uint32_t clsCap = std::min<uint32_t>((TB_GRP - TB_CLS) / 0x20, kCatTotalMax), aliasEnd = TB_CLS - 0x80;   // a zero entry ends the aliases
     for (size_t k = 0; k < g_cat.size(); k++) {
         auto& e = g_cat[k];
         auto nm = put(e.name), dp = put(e.display), lw = put(lower(e.display));
         uint64_t row[4] = { nm.first, dp.first, lw.first, e.type == "attachment" ? 0x101ull : e.type == "towed" ? 0x102ull : 0x100ull };
-        memcpy(&d[O_CAT + (CAT_ROWS + k) * 0x20], row, 0x20);
+        memcpy(&t[TB_CAT + (CAT_ROWS + k) * 0x20], row, 0x20);
         if (!e.cls.empty() && alias + 0x80 <= aliasEnd) {
             auto cl = put(e.cls), kd = put(e.kind), ca = put(e.carried);
             uint64_t a[16] = { nm.first, nm.second, 0, 0, cl.first, cl.second, 0, 0, kd.first, kd.second, 0, 0, ca.first, ca.second, 0, 0 };
-            memcpy(&d[alias], a, 0x80); alias += 0x80;
+            memcpy(&t[alias], a, 0x80); alias += 0x80;
         }
         auto ci = std::find(clsNames.begin(), clsNames.end(), e.cls);
         if (e.type == "machine" && ci != clsNames.end() && CLS_ROWS + menuRows < clsCap) {
             size_t c = ci - clsNames.begin();
             auto nm2 = put(e.name), lb = put(lower(e.display));
-            uint64_t r[4] = { nm2.first, lb.first, *(uint64_t*)&d[O_CLS + c * 0x20 + 0x10], *(uint64_t*)&d[O_CLS + c * 0x20 + 0x18] };
-            memcpy(&d[O_CLS + (CLS_ROWS + menuRows) * 0x20], r, 0x20);
-            uint64_t g = e.group.empty() ? *(uint64_t*)&d[O_GRP + c * 8] : put(e.group).first;
-            memcpy(&d[O_GRP + (CLS_ROWS + menuRows) * 8], &g, 8);
+            uint64_t r[4] = { nm2.first, lb.first, *(uint64_t*)&t[TB_CLS + c * 0x20 + 0x10], *(uint64_t*)&t[TB_CLS + c * 0x20 + 0x18] };
+            memcpy(&t[TB_CLS + (CLS_ROWS + menuRows) * 0x20], r, 0x20);
+            uint64_t g = e.group.empty() ? *(uint64_t*)&t[TB_GRP + c * 8] : put(e.group).first;
+            memcpy(&t[TB_GRP + (CLS_ROWS + menuRows) * 8], &g, 8);
             menuRows++;
         }
         if (!itemPtr && e.type == "machine" && e.cls == "hooklift") { itemPtr = nm.first; itemLen = nm.second; }
@@ -881,6 +925,9 @@ uint8_t* PatchImage(uint8_t* ib) {
             // such a row adds trailer = ["trailer"] there, as mods/heavy_haul does)
             if (e.name.size() <= 8 && !e.cls.empty() && e.cls.size() <= 15) g_kitTow.push_back({ (const char*)nm.first, e.name, e.cls });
             else Log("kit mod %s: trailer %s: the F6 menu spawns trailers whose row name has at most 8 characters", e.mod.c_str(), e.name.c_str());
+        }
+        if (e.type == "attachment" && !e.cls.empty() && e.cls != e.name) {
+            g_kitAtt.push_back({ e.name, e.cls });
         }
         if (e.loose) {
             if (g_kitBoxes == (int)std::size(g_kitBox)) { Log("kit mod %s: loose box %s: too many loose boxes", e.mod.c_str(), e.name.c_str()); continue; }
@@ -995,12 +1042,12 @@ uint8_t* PatchImage(uint8_t* ib) {
             Log("kit: F6 \"Bring to me\" on foot keeps the game's place (the station's side when you are near it): its place picker is not what was expected");
         }
         if (!bringOk) {
-            for (auto k : boxK) { uint64_t none = 0; memcpy(&d[O_CAT + (CAT_ROWS + k) * 0x20 + 0x18], &none, 8); }   // off the F6 menu
+            for (auto k : boxK) { uint64_t none = 0; memcpy(&t[TB_CAT + (CAT_ROWS + k) * 0x20 + 0x18], &none, 8); }   // off the F6 menu
             if (g_kitBoxes) Log("kit: the game's spawn and put-down code is not what was expected: loose boxes are left off the F6 menu");
             boxPtr = 0;
         }
     } else if (g_kitBoxes) {
-        for (auto k : boxK) { uint64_t none = 0; memcpy(&d[O_CAT + (CAT_ROWS + k) * 0x20 + 0x18], &none, 8); }   // off the F6 menu
+        for (auto k : boxK) { uint64_t none = 0; memcpy(&t[TB_CAT + (CAT_ROWS + k) * 0x20 + 0x18], &none, 8); }   // off the F6 menu
         Log("kit: the menu's box code is not what was expected: loose boxes are left off the F6 menu");
         boxPtr = 0;
     }
@@ -1064,10 +1111,14 @@ uint8_t* PatchImage(uint8_t* ib) {
             if (e.cls == "hooklift" && e.kind == "w900") Log("kit: the W900 code could not be tied to the W900: W900 ram and paint code off");
     }
 
-    uint64_t md[5] = { itemPtr, itemLen, (uint64_t)X + O_CAT, n, boxPtr };
+    uint64_t md[5] = { itemPtr, itemLen, (uint64_t)T + TB_CAT, n, boxPtr };
     memcpy(&d[O_MENUDATA], md, sizeof md);
+    // the kit's code finds the aliases with lea r64, [rip + O_ALIAS_TAB]: those now point at the block's aliases
+    for (uint32_t at : aliasLeas) *(int32_t*)&d[at + 3] = Rel(X + at + 7, T + TB_ALIAS);
     memcpy(X, d.data(), d.size());
+    memcpy(T, t.data(), t.size());
     FlushInstructionCache(GetCurrentProcess(), X, kDtvarSize);
+    FlushInstructionCache(GetCurrentProcess(), T, kTabSize);
 
     // ---- the game's code: jumps into the kit's code, bounds raised for the longer catalog
     Writer w;
@@ -1081,18 +1132,18 @@ uint8_t* PatchImage(uint8_t* ib) {
     for (auto& [b, nw] : bps) { w.Put((uint32_t)(b.va - 0x140000000ull), nw.data(), nw.size()); Log("kit mod %s: exe patch at 0x%llx", b.mod.c_str(), (unsigned long long)b.va); }
     if (idOk) w.Call(W900_CALL_VA, X + O_PINFIX);            // the W900's ram code (W900 only, see above)
     for (auto va : VSLOT_CALLS) w.Call(va, X);
-    for (auto [at, plus] : catRefs) w.Disp(at, at + 4, X + O_CAT + plus);
-    for (auto va : CAT_END_REFS) w.Disp(va + 3, va + 7, X + O_CAT + 0x500);
+    for (auto [at, plus] : catRefs) w.Disp(at, at + 4, T + TB_CAT + plus);
+    for (auto va : CAT_END_REFS) w.Disp(va + 3, va + 7, T + TB_CAT + 0x500);
     for (auto at : catCmp) { uint8_t v = (uint8_t)n; w.Put(at, &v, 1); }
     for (auto at : catEnd) { uint32_t v = n * 0x20; w.Put(at, &v, 4); }
     // the forward station's board: every row, not the stock 40 (kit_board.cpp; code at stubs+0x800)
-    const bool boardAll = kit::board::Patch(g_ib, X + O_CAT, n, X + kDtvarSize + 0x800, Log);
+    const bool boardAll = kit::board::Patch(g_ib, T + TB_CAT, n, X + kDtvarSize + 0x800, Log);
     w.Jmp(ALIAS_SITE, X + O_ALIAS2, 8);                 // the kit's alias2 (saved <name>_N keep their kind) then alias
     w.Jmp(ALIASB_SITE, X + O_ALIASB, 3);
     w.Jmp(LOOK_SITE, X + O_LOOK, 2);
     w.Call(EDTICK_SITE, X + O_EDTICK);
-    for (auto va : CLS_REFS) w.Disp(va + 3, va + 7, X + O_CLS);
-    for (auto va : GRP_REFS) w.Disp(va + 3, va + 7, X + O_GRP);
+    for (auto va : CLS_REFS) w.Disp(va + 3, va + 7, T + TB_CLS);
+    for (auto va : GRP_REFS) w.Disp(va + 3, va + 7, T + TB_GRP);
     for (auto va : CLS_CMP) { uint8_t v = (uint8_t)(CLS_ROWS + menuRows); w.Put(va + 3, &v, 1); }
     if (capAt) w.Jmp(capAt, capStub, 1);               // the 16-container check: F6 loose boxes pass
     if (nearAt) {                                        // the bring's place picker: F6 orders skip station and area
@@ -1165,13 +1216,17 @@ uint8_t* PatchImage(uint8_t* ib) {
         else if (!rows.empty()) Log("kit: the game's machine-row code is not what was expected: mods' machines count as their base class");
     }
     w.Jmp(TIPCAVE_SITE, X + kDtvarSize, 2);             // the box file: KitPickBox
-    // mods' trailers ordered by the game itself (the board's bring out...): KitSpawnFix sees every spawn request first.
+    // mods' trailers and attachments ordered by the game itself (the shop, the board's bring out...): KitSpawnFix sees
+    // every spawn request first.
     // The spawn's first 6 bytes (push r15; push r14; push r13) jump to a stub at stubs+0x4C0 that calls it with the
     // request (r8), keeping rcx, rdx, r8, r9, then does those pushes and goes on at +6.
-    if (!g_kitTow.empty()) {
+    if (!g_kitTow.empty() || !g_kitAtt.empty()) {
         constexpr uint32_t kSpawn = 0x102DDD0;
         if (BytesAre(kSpawn, "41574156415541545557565348")) {
             g_spawnLog = Log;
+            constexpr uint32_t kAssign = 0x1AFCCD0;            // std::string::_M_assign
+            if (BytesAre(kAssign, "534883ec404989c94989d24839d1742f")) g_strAssign = (KitAssignFn)(g_ib + kAssign);
+            else Log("kit: the game's string assign is not what was expected: a mod's row whose class has more than 15 characters cannot be ordered");
             uint8_t* s = stubs + 0x4C0;
             size_t k = 0;
             auto b = [&](std::initializer_list<uint8_t> v) { for (uint8_t x : v) s[k++] = x; };
@@ -1185,8 +1240,8 @@ uint8_t* PatchImage(uint8_t* ib) {
             b({ 0x41, 0x57, 0x41, 0x56, 0x41, 0x55 });             // push r15, r14, r13 (the bytes replaced)
             b({ 0xE9 }); int32_t back = Rel(s + k + 4, g_ib + kSpawn + 6); memcpy(s + k, &back, 4); k += 4;
             w.Jmp(kSpawn, s, 1);
-            Log("kit: mods' trailers ordered by the game (the board's bring out) spawn as their class");
-        } else Log("kit: the game's spawn is not what was expected: bringing out a mod's trailer from the board can stop the game");
+            Log("kit: mods' trailers and attachments ordered by the game (the shop, the board's bring out) spawn as their class");
+        } else Log("kit: the game's spawn is not what was expected: ordering a mod's trailer or attachment can stop the game");
     }
     // the HT75 tank's water (kit_water.cpp): after the game's springs each tick, the jet parts in the box's
     // draw, the gauge in the HUD's ImGui frame. Only with a mod box named *ht75*.
@@ -1230,7 +1285,7 @@ uint8_t* PatchImage(uint8_t* ib) {
         std::vector<std::string> modOf(n);
         std::vector<std::string> clsOf(n);               // a mod row's kind for the spawner's room check ("-": a loose box)
         for (size_t k = 0; k < g_cat.size(); k++) { modOf[CAT_ROWS + k] = g_cat[k].mod; clsOf[CAT_ROWS + k] = g_cat[k].loose ? "-" : g_cat[k].cls; }
-        bool spawner = ord && kit::spawner::Init(g_ib, X + O_CAT, n, modOf, clsOf, X + ord, Log);
+        bool spawner = ord && kit::spawner::Init(g_ib, T + TB_CAT, n, modOf, clsOf, X + ord, Log);
         // the loader on screen (kit_notice.cpp): the main menu's foot line "Dirt Town by ..." is one ImDrawList::AddText
         // call; it goes by KitFooterText, which draws it, the loader's line left of it and the slip at the top
         constexpr uint32_t kFootCall = 0x128FECC, kAddText = 0x18514F0;

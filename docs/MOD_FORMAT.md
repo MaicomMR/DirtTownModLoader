@@ -159,7 +159,7 @@ Top-level keys:
 
 Limits and rules for rows:
 
-- At most 24 rows from all installed mods together (the game has 40, the list holds 64).
+- At most 87 rows from all installed mods together (the game has 40 and walks 127 at most; loaders before 2.2.2 took 24).
 - A row without `name` or `display`, with a name used twice, with a `type` other than the three, with a `kind`
   whose `machines/<class>_<kind>.toml` is not in the mod, or with a `trailer` file that is missing or has no
   `name` / `[frame] eye`, is skipped and the log says why.

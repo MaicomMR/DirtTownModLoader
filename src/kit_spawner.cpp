@@ -7,6 +7,8 @@
 // the game's code still has the struct offsets this copy was built with. An order goes through the kit menu's
 // order() (kit_thunks.asm KitCallOrder), so loose boxes, mod trailers and "Bring to me" work as they did on F6.
 #include "kit_spawner.h"
+#include "inspector.h"
+#include "luau_bridge.h"
 #include "kit_bring.h"
 #include "kit_water.h"
 #include "ml_api.h"
@@ -825,6 +827,21 @@ void FrameImpl(std::uintptr_t site) {
     bool down = fg && (!g_light || g_lightSheet) && cfg::Held(spawnKey);
     if (down && !last) g_spawnerOpen ^= 1;
     last = down;
+    {                                                      // scripts' loader.spawn (luau_bridge.cpp)
+        char item[64]; bool station = false; float mv[4];
+        while (site && luau::TakeSpawn(item, sizeof item, &station, mv)) {
+            if (mv[0] == 3) { luau::CompleteNow(site, item); continue; }
+            if (mv[0] == 2) { luau::RemoveNow(site, item); continue; }
+            if (mv[0] != 0) { kit::bring::MoveTo(site, item, mv[1], mv[2], mv[3]); continue; }
+            if (g_light) LightRows(site);
+            const Row* hit = nullptr;
+            for (auto& r : g_rows) if (!strcmp(r.name, item)) { hit = &r; break; }
+            if (!hit) { Log("spawner: loader.spawn(\"%s\"): no such item in the shop", item); continue; }
+            const int keep = g_deliver; g_deliver = station ? 1 : 0;
+            Order(site, *hit);
+            g_deliver = keep;
+        }
+    }
     SelfTestPoll(site);                                    // mods\spawner_test.txt: every row ordered and removed
     // passing notes: the mods' (ModLoaderApi Toast) and the water tanks' come up on the same slip
     if (const char* t = ml::TakeToast()) { snprintf(g_toast, sizeof g_toast, "%s", t); g_toastAt = GetTickCount64(); }
@@ -840,7 +857,13 @@ void FrameImpl(std::uintptr_t site) {
     kit::water::GaugeInfo tank{};
     bool water = kit::water::GaugeNow(tank);
     bool mods = ml::Wants(ML_FRAME);
-    if (!g_spawnerOpen && !toast && !ncards && !water && !mods) return;
+    bool insp = inspector::Poll(fg);                       // F9, the inspector (inspector.cpp)
+    static char shows[16][208];
+    int nshows = luau::Shows(shows, 16);                   // scripts' loader.show lines
+    ImGuiContext* ctx0 = *(ImGuiContext**)(g_ib + kGImGui);
+    static luau::MarkerOut marks[32];
+    int nmarks = ctx0 ? luau::Markers(marks, 32, ctx0->IO.DisplaySize.x, ctx0->IO.DisplaySize.y) : 0;
+    if (!g_spawnerOpen && !toast && !ncards && !water && !mods && !insp && !nshows && !nmarks) return;
     ImGuiContext* ctx = *(ImGuiContext**)(g_ib + kGImGui);
     if (!ctx || !ctx->WithinFrameScope) return;
     ImGui::SetCurrentContext(ctx);
@@ -875,7 +898,31 @@ void FrameImpl(std::uintptr_t site) {
     if (ncards) Cards(cards, ncards);
     if (g_spawnerOpen) Sheet(site);
     if (toast) Toast();
+    if (nshows) {                                          // scripts' lines: a slip on the left, the paper look
+        ImDrawList* dl = ImGui::GetForegroundDrawList();
+        Font f(fMono ? fMono : ImGui::GetFont(), kCaps * 1.05f);
+        float w = 0, lh = ImGui::GetTextLineHeight(), pad = Px(8);
+        for (int i = 0; i < nshows; i++) w = std::max(w, ImGui::CalcTextSize(shows[i]).x);
+        ImVec2 a(Px(24), ImGui::GetIO().DisplaySize.y * 0.32f), b(a.x + w + pad * 2, a.y + lh * nshows + pad * 2);
+        Paper(dl, a, b);
+        for (int i = 0; i < nshows; i++) dl->AddText(ImVec2(a.x + pad, a.y + pad + lh * i), kInk, shows[i]);
+    }
+    if (nmarks) {                                          // scripts' world markers: a pin and a small paper tag
+        ImDrawList* dl = ImGui::GetBackgroundDrawList();
+        Font f(fMono ? fMono : ImGui::GetFont(), kCaps * 1.05f);
+        float pad = Px(5);
+        for (int i = 0; i < nmarks; i++) {
+            char line[128]; snprintf(line, sizeof line, marks[i].text[0] ? "%s  %.0f m" : "%s%.0f m", marks[i].text, marks[i].dist);
+            ImVec2 p(marks[i].x, marks[i].y), sz = ImGui::CalcTextSize(line);
+            dl->AddCircleFilled(p, Px(4), IM_COL32(230, 90, 30, 255));
+            dl->AddLine(p, ImVec2(p.x, p.y - Px(14)), kInk, Px(1.5f));
+            ImVec2 a(p.x - sz.x * 0.5f - pad, p.y - Px(14) - sz.y - pad * 2), b(p.x + sz.x * 0.5f + pad, p.y - Px(14));
+            Paper(dl, a, b);
+            dl->AddText(ImVec2(a.x + pad, a.y + pad), kInk, line);
+        }
+    }
     ImGui::GetStyle() = saved;
+    if (insp) inspector::Frame(site);                      // in the game's plain ImGui style
 }
 }  // namespace
 

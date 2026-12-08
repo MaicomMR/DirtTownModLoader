@@ -1,5 +1,58 @@
 # Changelog
 
+## 2.3.0 - 2026-12-08
+
+- Luau for modders: every script of a mod in the game's own format now also gets a `loader` table: the loader and game
+  versions, `loader.log`, `loader.toast`, `loader.player_pos()` and `loader.controlled()` (docs/LUAU.md).
+- The `world` table in Luau: the site's clock, its weather (season, temperature, rain, snowfall, wetness), every
+  machine with its position, a machine by name and the nearest machine to a point (docs/LUAU.md).
+- The `terrain` table in Luau: the ground's height and material at any point (docs/LUAU.md).
+- `world.info(name)`: another machine's running, rpm, speed, throttle, load and more, for machines made in the
+  game's machine format.
+- `terrain.dig`, `terrain.fill` and `terrain.flatten`: scripts change the ground through the game's own ground
+  edits, so its look, physics and multiplayer follow.
+- `loader.marker(id, x, y, z, text)`: labels pinned to points in the world, with the distance.
+- `world.jobs()` and `world.complete_job(name)`: the site's job tasks with their area, material and progress,
+  and a way to mark one done.
+- `world.money()` / `world.add_money(amount)`: the balance, read and changed from a script.
+- `world.move(name, x, z, yaw)` and `world.remove(name)`: scripts put any machine down anywhere or take it off
+  the site, with the game's own put-down and removal.
+- `loader.spawn(item)` orders shop items from a script, through the F10 spawner.
+- `world.set_weather{...}`: season, temperature, rain, snowfall and wetness from a script, held until
+  `world.set_weather(nil)`.
+- `loader.key_held` / `loader.key_pressed`: a mod's own keys (its `[[setting]]` list) in Luau.
+- `loader.show(id, text)`: lines of text on screen from a script.
+- Code mods can add Luau functions every script gets: `MLApi.luau` (the game's Luau C API) and `LuauFunction`
+  (SDK API version 4).
+- The loader finds the game's Luau through Luau's own libraries, not fixed addresses, so this keeps working when the
+  game updates (checked on d688fe6ae923 and 6567e33bb70c).
+- A mod folder holding only official\<folder>\ (a vehicle in the game's own format, no mod.toml of the loader's
+  beside it) is now handed to the game too. Before, only mods with their own mod.toml were.
+- The inspector, F6: a tool window for mod makers with the site's machines and a live memory view (hex, floats,
+  doubles, ints, pointers you can follow; changed bytes lit; dumps to mods\inspector; the site itself too). docs/INSPECTOR.md.
+- docs/ROADMAP.md: the plan for opening up more of the game to mods. Not in this version: time of day (staging
+  0.2.0 draws daylight whatever the hour), props and adding tasks to a job.
+
+## 2.2.2 - 2026-12-08
+
+- Game build 9b728dc85f75: mods can add 87 shop rows in all, not 24. The loader's shop tables (rows, aliases,
+  the spawn list, their names) moved to a block of their own; the game walks 127 shop rows at most (it counts them
+  in one signed byte), 40 of them its own. A row past 87 is skipped with "too many catalog entries (87 at most)".
+- Game build 9b728dc85f75: ordering a mod's attachment whose class is another one (a row with class =
+  "excavator_bucket" and its own name) no longer stops the game with "'<row>' is delivered alone and is no
+  implement kind". The order goes to the game as the row's class, named <row>_<n>, the same way mods' trailers
+  already did. The kind is also fixed when it comes in the game's order record (the shop), not only in the
+  request. The attachment is the game's own one of that class: on this build an attachment row's kind does not
+  give it a spec or mesh of its own.
+
+## 2.2.1 - 2026-12-08
+
+- Mods put in the game's own mods folder (AppData\Roaming\Dirt Town\<id>\mods, the folder the game's MODS button
+  shows) are moved to the mods folder next to dirttown.exe at the next start, and load from there. The game
+  refused them there ("mod.toml: format is missing") and the loader never looked, so no mod loaded. Only mods
+  for this loader move: the game's own mods (format = ...) and the loader's own copies stay where they are. The
+  loader says once which mods it moved, and which it left because the same mod is in both folders.
+
 ## 2.2.0 - 2026-12-08
 
 - Works on the new staging build 6567e33bb70c (game 0.2.0): the F10 spawner (bring to me, at the station, send back,

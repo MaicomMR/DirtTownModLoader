@@ -33,9 +33,10 @@
 extern "C" {
 #endif
 
-#define ML_API_VERSION 3                                 // MLApi below; a newer loader keeps every older version
+#define ML_API_VERSION 4                                 // MLApi below; a newer loader keeps every older version
                                                          // 1: loader 2.0.0-2.0.2   2: 2.0.3, adds HookCall
                                                          // 3: 2.0.4, adds game_id, game_version, steam_branch, engine
+                                                         // 4: 2.3.0, adds luau, LuauFunction
 
 // ---- events (mod.toml events = [...] uses the names in quotes)
 typedef enum MLEvent {
@@ -134,7 +135,49 @@ typedef struct MLApi {
     // 1: the loader's own game changes are in (this game_id is one the loader is made for), so events fire and mod
     // machines and the spawner work. 0: another build: only files, maps and HookCall work, events never fire.
     int engine;
+
+    // ---- version 4 (loader 2.3.0). Only read these when version >= 4.
+
+    // The game's own Luau (the scripts of official-format mods), found by the loader on any game build: null when
+    // it was not found. A code mod adds Luau functions with LuauFunction; MLLuau below is the C API to write them.
+    const struct MLLuau* luau;
+    // Add a function every mod script gets, as lib.name (lib "loader" or a table of your own, made when missing;
+    // the game's own globals and the loader's libraries cannot be replaced). Call it from DllMain: scripts made
+    // after the call get it. fn is a lua_CFunction: int fn(lua_State* L), its results pushed, their count returned.
+    int (*LuauFunction)(const char* mod, const char* lib, const char* name, int (*fn)(void* L));
 } MLApi;
+
+// ---- the game's Luau C API (Luau's lua.h / lualib.h, same meaning, L is a lua_State*). Raise errors with
+// luaL_error as the LAST thing your function does, with no C++ objects alive in it (Luau unwinds through you).
+#define ML_LUA_GLOBALSINDEX (-10002)
+typedef struct MLLuau {
+    int (*gettop)(void* L);
+    void (*settop)(void* L, int idx);
+    int (*type)(void* L, int idx);                        // 0 nil 1 boolean 2 lightuserdata 3 number 4 vector 5 string ...
+    const char* (*typename_)(void* L, int t);
+    void (*pushvalue)(void* L, int idx);
+    void (*pushnil)(void* L);
+    void (*pushnumber)(void* L, double n);
+    void (*pushinteger)(void* L, int n);
+    void (*pushboolean)(void* L, int b);
+    void (*pushstring)(void* L, const char* s);
+    void (*pushlstring)(void* L, const char* s, size_t len);
+    void (*pushvector)(void* L, float x, float y, float z);
+    void (*pushcclosurek)(void* L, int (*fn)(void*), const char* debugname, int nup, void* cont);
+    void (*createtable)(void* L, int narr, int nrec);
+    void (*getfield)(void* L, int idx, const char* k);
+    void (*setfield)(void* L, int idx, const char* k);
+    void (*rawget)(void* L, int idx);
+    void (*rawset)(void* L, int idx);
+    int (*toboolean)(void* L, int idx);
+    double (*checknumber)(void* L, int arg);
+    int (*checkinteger)(void* L, int arg);
+    const char* (*checklstring)(void* L, int arg, size_t* len);
+    void (*checktype)(void* L, int arg, int t);
+    void (*checkany)(void* L, int arg);
+    const char* (*tolstring)(void* L, int idx, size_t* len);   // luaL_tolstring: any value as text, pushed too
+    int (*error)(void* L, const char* fmt, ...);          // luaL_error: does not return
+} MLLuau;
 
 // version.dll exports this; MLBind below finds it
 typedef const MLApi* (*MLGetApiFn)(int version);

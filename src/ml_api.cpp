@@ -1,5 +1,7 @@
 // sdk/modloader.h, the loader's side: what code mods get (see ml_api.h).
 #include "ml_api.h"
+#include "luau_bridge.h"
+#include "inspector.h"
 #include "mod_config.h"
 #include "kit_bring.h"
 #include "kit_notice.h"
@@ -209,6 +211,23 @@ int ApiMachineName(std::uintptr_t m, char* out, int n) {
     __try { return MachineNameImpl(m, out, n); } __except (EXCEPTION_EXECUTE_HANDLER) { out[0] = 0; return 0; }
 }
 
+// for the inspector (inspector.cpp): the machine list, guarded
+}  // namespace
+int MachineCount(std::uintptr_t s) {
+    if (!s || !g_site.known) return 0;
+    __try {
+        std::uintptr_t b = At<std::uintptr_t>(s + g_site.machines), e = At<std::uintptr_t>(s + g_site.machines + 8);
+        if (!b || e < b || (e - b) / 8 > 4096) return 0;
+        return (int)((e - b) / 8);
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return 0; }
+}
+std::uintptr_t Machine(std::uintptr_t s, int n) {
+    if (!s || !g_site.known) return 0;
+    __try { return MachineAt(s, n); } __except (EXCEPTION_EXECUTE_HANDLER) { return 0; }
+}
+bool MachinePos(std::uintptr_t m, double xyz[3]) { return m && MachPos(m, xyz); }
+std::uint32_t SiteMachinesOffset() { return g_site.machines; }
+namespace {
 // ---- HookCall (API version 2): a mod's own hook on one call or jmp of the game. The loader writes it, so it can
 // check the bytes, keep off the code it changed itself and chain two mods on the same call.
 struct Span { std::uint8_t* at; std::size_t len; };
@@ -364,6 +383,9 @@ void Init(std::uint8_t* game, LogFn log) {
     g_api.HookCall = &ApiHookCall;
     g_api.game_id = mods::GameId().c_str(); g_api.game_version = mods::GameNumber().c_str();
     g_api.steam_branch = mods::SteamBranch().c_str(); g_api.engine = 0;
+    g_api.luau = nullptr; g_api.LuauFunction = &luau::LuauFunction;
+    if (luau::Init(game, Log, &g_api)) g_api.luau = luau::Api();
+    inspector::Init(game, Log);
 }
 void EngineOn() { g_api.engine = 1; }
 void SetSite(bool known, std::uint32_t machines, std::uint32_t seat, std::uint32_t player, std::uint32_t walkers) {
@@ -390,7 +412,7 @@ void Declare(const std::string& mod, const std::vector<std::string>& events) {
 bool Wants(int ev) { return ev > 0 && ev < ML_EVENT_COUNT && g_wanted[ev]; }
 void SetAvailable(int ev, bool on) { if (ev > 0 && ev < ML_EVENT_COUNT) g_avail[ev] = on; }
 
-void Tick(std::uintptr_t site) { Each(ML_TICK, [&](Sub& s) { C1(s, ML_TICK, site); }); }
+void Tick(std::uintptr_t site) { luau::SetSite(site); Each(ML_TICK, [&](Sub& s) { C1(s, ML_TICK, site); }); }
 void Frame(std::uintptr_t site) { Each(ML_FRAME, [&](Sub& s) { C1(s, ML_FRAME, site); }); }
 void DrawItem(std::uintptr_t obj, std::uint8_t* item) { Each(ML_DRAW_ITEM, [&](Sub& s) { C2(s, ML_DRAW_ITEM, obj, item); }); }
 void TrailerItem(std::uintptr_t t, std::uint8_t* item) { Each(ML_TRAILER_ITEM, [&](Sub& s) { C2(s, ML_TRAILER_ITEM, t, item); }); }

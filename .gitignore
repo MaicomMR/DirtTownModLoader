@@ -17,3 +17,4 @@ src/kit_dec2.h
 backup_dll/
 tools/__pycache__/
 __pycache__/
+build_mp/

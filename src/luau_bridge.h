@@ -9,6 +9,7 @@ namespace luau {
 bool Init(std::uint8_t* game, void (*log)(const char*, ...), const MLApi* api);
 const MLLuau* Api();                                     // null when the game's Luau was not found
 int LuauFunction(const char* mod, const char* lib, const char* name, int (*fn)(void*));
+int Session(int* player);                                // MLApi.Session: 1 in a multiplayer session, *player 0 = host
 int Shows(char (*out)[208], int max);                 // scripts' loader.show lines now up
 struct MarkerOut { float x, y, dist; char text[96]; };
 int Markers(MarkerOut* out, int max, float w, float h);   // loader.marker labels on screen, from the frame

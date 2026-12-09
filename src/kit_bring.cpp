@@ -31,6 +31,7 @@
 #include "kit_models.h"
 #include "kit_stable.h"
 #include "ml_api.h"
+#include "net.h"
 #include <windows.h>
 #include <algorithm>
 #include <cmath>
@@ -128,7 +129,23 @@ const Build k6567 = { "6567e33bb70c",
     "4157415641554154555756534881ec48010000", "41554154555756534883ec28488b7110", "534c8b51104c8b49184989cb",
     "488b014883c1104839c8", nullptr, nullptr, nullptr,
     "555756534883ec684889cb4889d680b9d0170100", "4157415641554154555756534883ec580fb605", "41b8" };
-const Build* const kLightBuilds[] = { &kD688, &k6567 };   // the game builds with their own mods
+// game 0.2.0 (48a77946f76f, staging 2026-12-09): the site's fields moved -0x150..-0x220 from 6567, machine fields
+// +0x200 (heading 0xEF0 -> 0x10F0); mapped with port_tools (fnpair/offpair), checked by chk_6567.py
+const Build k48a7 = { "48a77946f76f",
+    0x15750, 0x15B3C, 0x15BF4, 0x15680, 0x17384, 0x115B0, 0x12630, 0x15B40, 0x138E0, 0x115C8, 0x15E90, 0x15EA8, 0x10F0,
+    0xC4BD40, 0xC4D590, 0xC5E170, 0xFB1180, 0x1A0EEC0, 0x1A0EFE0, 0x1B55120, 0xC4D800, 0xC4DD20, 0xC5C432, 0xC5C467,
+    0xC17D40, 0xEA3810, 0xC1B690,
+    0xC54D70, 0xFAC3A0, 0xFC1F70, 0xC51170, 0x122A170, 0x1B46EF0, 0x1B0CC70, 0, 0, 0,
+    0, 0xC52D80, 0xC489A0, 0xC4FDB0,
+    0xCB2DC0, 0x48BB10, 0x48BC0C,
+    "4157415641554154555756534881ec38", "4154555756534881ecb0000000", "555756534881ece8000000",
+    "4157415641554154555756534881ec28", "56534883ec58", "4883ec78", "e9dbffffff", "4154555756534883ec10",
+    "5756534881ecb0000000", "4883ec384989ca83b9405b010002", "4157415641554154555756534881ec68020000", "c5d857e4448b81382c0000",
+    "4157415641554154555756534883ec68c5f811", "534883ec30488b8158570100", "5756534883ec40c5f8117424304889d7",
+    "4157415641554154555756534881ec48010000", "41554154555756534883ec28488b7110", "534c8b51104c8b49184989cb",
+    "488b014883c1104839c8", nullptr, nullptr, nullptr,
+    "555756534883ec684889cb4889d680b9b0150100", "4157415641554154555756534883ec580fb605", "41b8" };
+const Build* const kLightBuilds[] = { &kD688, &k6567, &k48a7 };   // the game builds with their own mods
 const Build* B = &kPublic;
 uint8_t* g_ib = nullptr;
 bool Is(uint32_t rva, const char* hex) {                  // the bytes at rva are hex (no rva or no hex: false)
@@ -198,7 +215,9 @@ bool GetRef(uintptr_t s, Ref& r) {
 }
 
 // the nearest free, flat, dry spot around ref for machine n, then the game's put-down there
+bool NotMine(uintptr_t s, uint64_t n);
 bool PutNear(uintptr_t s, uint64_t n, const Ref& ref, float& ox, float& oz) {
+    if (NotMine(s, n)) return false;
     Footprint f;
     if (!GetFoot(s, n, f)) return false;
     float r0 = f.Radius() + 1.5f;                          // as the game's own bring
@@ -210,6 +229,45 @@ bool PutNear(uintptr_t s, uint64_t n, const Ref& ref, float& ox, float& oz) {
     if (!Ring(s, &f, (float)ref.x, (float)ref.z, ref.yaw, off, r0, rmax, &ox, &oz, 1)) return false;
     float p[3] = { ox, oz, ref.yaw };
     return Put(s, n, 0, p, 1);
+}
+
+// in a session each machine is simulated by one game (its driver's, the host's when nobody drives it) and its state
+// streams from there: a put-down on another game is undone by the next state, so only that game moves it
+bool NotMine(uintptr_t s, uint64_t n) {
+    if (net::SimulatedHere(s, n)) return false;
+    static uint32_t toldAt = 0;
+    if (Tick(s) - toldAt > 60 * 10) {
+        toldAt = Tick(s);
+        Log("kit: %s not moved: player %d's game simulates it in this session, only that game moves it",
+            Name(Mach(s, n)).c_str(), net::Simulator(s, n));
+    }
+    return true;
+}
+// a guest's game does not write what the host's game owns (who owns which machine, the board's list): the host's
+// game sets it and tells every player
+bool GuestSkips(uintptr_t s, const char* what) {
+    if (net::IsHost(s)) return false;
+    static uint32_t toldAt = 0;
+    if (Tick(s) - toldAt > 60 * 10) { toldAt = Tick(s); Log("kit: %s left to the host's game (this game is a guest)", what); }
+    return true;
+}
+// the game's spawn beside the player (the shop's, 0xC35310 on 6567): (site, const string& row, string* why or null,
+// bool) -> -1 refused, -2 asked of the host (a guest), else spawned and told to every player (the host). The game
+// puts it beside you and makes it yours. In a session the kit's own spawn (the raw factory) would add a machine on
+// this game alone, so the spawner uses this one there.
+struct NStr { const char* p; uint64_t n; char buf[16]; };   // the game's std::string (libstdc++)
+using NativeBesideFn = int (*)(uintptr_t site, const NStr* row, void* why, uint32_t flag);
+int NativeBeside(uintptr_t s, const char* row, char* out, size_t n) {
+    const uint32_t rva = net::SpawnBesideRva();
+    if (!rva || !g_ib) { snprintf(out, n, "this game build has no spawn for sessions"); return -1; }
+    NStr r{}; r.n = strlen(row);
+    if (r.n < sizeof r.buf) { memcpy(r.buf, row, r.n + 1); r.p = r.buf; } else r.p = row;
+    int k = ((NativeBesideFn)(g_ib + rva))(s, &r, nullptr, 0);
+    Log("kit: %s spawned beside you by the game's own spawn: %d", row, k);
+    if (k == -2) { snprintf(out, n, "asked the host for it"); return 1; }
+    if (k < 0) { snprintf(out, n, "the game would not spawn it (step out of the seat, or the game's log says why)"); return -1; }
+    snprintf(out, n, "brought beside you");
+    return 1;
 }
 
 // a delivery made while seated: the machine comes to the station, then here
@@ -585,6 +643,7 @@ int RestationBody(uintptr_t s, const char* row, const char* cls, int kind, char*
     float x = 0, z = 0, yaw = 0;
     if (!GetFoot(s, i, f) || !Beside(s, st, &f, &x, &z, &yaw)) { snprintf(out, n, "yours is on the site (no free spot at the station)"); return -1; }
     float p[3] = { x, z, yaw };
+    if (NotMine(s, i)) { snprintf(out, n, "someone else's game moves it now (who drives it, or the host)"); return -1; }
     if (!Put(s, i, 0, p, 1)) { snprintf(out, n, "yours is on the site (the game would not move it)"); return -1; }
     Log("kit: %s was out on the site: put down at the forward station (%.1f, %.1f)", Name(m).c_str(), x, z);
     return 1;
@@ -628,7 +687,7 @@ bool SendBackBody(uintptr_t s, const char* row, char* out, size_t n) {
 // save, then put down next to you (or beside your machine) and made yours. 1 spawned (made = its name), 0 not asked for
 // (none of yours out, or yours is not near you: bring that one first), -1 not spawned (out: why).
 constexpr double kNearYou = 30.0;
-int SpawnBeside(uintptr_t s, const char* row, const char* cls, const Ref& ref, bool rowName, char* made, size_t mn, char* out, size_t n);
+int SpawnBeside(uintptr_t s, const char* row, const char* cls, const Ref& ref, bool rowName, char* made, size_t mn, char* out, size_t n, bool claim = true);
 int AnotherBody(uintptr_t s, const char* row, const char* cls, char* made, size_t mn, char* out, size_t n) {
     uint64_t i = FindOwned(s, row);
     if (i == UINT64_MAX) return 0;
@@ -643,7 +702,8 @@ int AnotherBody(uintptr_t s, const char* row, const char* cls, char* made, size_
 // name as for one loaded from a save), put down next to you or beside your machine and made yours. Named the row itself
 // when rowName and that is free, else <row>_<N> (the first free N; the request takes 15 letters). 1 (made = its name),
 // -1 (out: why)
-int SpawnBeside(uintptr_t s, const char* row, const char* cls, const Ref& ref, bool rowName, char* made, size_t mn, char* out, size_t n) {
+int SpawnBeside(uintptr_t s, const char* row, const char* cls, const Ref& ref, bool rowName, char* made, size_t mn, char* out, size_t n, bool claim) {
+    if (net::Online(s)) { *made = 0; return NativeBeside(s, row, out, n); }
     size_t clen = cls ? strlen(cls) : 0;
     if (!clen || clen > 15) { snprintf(out, n, "yours is here already"); return -1; }
     if (RoomSafe(s, cls)) { snprintf(out, n, "no room, the site has its 16 buckets and beds"); return -1; }
@@ -673,7 +733,7 @@ int SpawnBeside(uintptr_t s, const char* row, const char* cls, const Ref& ref, b
     float ox = 0, oz = 0;
     if (PutNear(s, k, ref, ox, oz)) Log("kit: %s spawned as %s, put down %s at (%.1f, %.1f)", row, name, ref.seated ? "beside your machine" : "next to you", ox, oz);
     else Log("kit: %s spawned as %s, stays where it appeared (no free spot near you)", row, name);
-    Claim(s, k);
+    if (claim) Claim(s, k);
     snprintf(made, mn, "%s", name);
     return 1;
 }
@@ -692,6 +752,7 @@ int SeatedBody(uintptr_t s, const char* row, const char* cls, int kind, char* ma
         if (ref.n == i) { snprintf(out, n, "you are in it"); return -1; }
         if (kind == 1 && OnAMachine(s, m)) { snprintf(out, n, "yours is on a machine already"); return -1; }
         float ox = 0, oz = 0;
+        if (net::Online(s) && !net::SimulatedHere(s, i)) { snprintf(out, n, "yours is out on the site (in a session the host's game moves it: send it back first)"); return -1; }
         if (!PutNear(s, i, ref, ox, oz)) { snprintf(out, n, "yours is on the site (no free spot beside your machine)"); return -1; }
         Log("kit: %s was on the site: put down beside %s at (%.1f, %.1f)", Name(m).c_str(), Name(ref.m).c_str(), ox, oz);
         snprintf(out, n, "yours was on the site \xC2\xB7 beside you now");
@@ -715,6 +776,7 @@ OwnFn OwnGame = nullptr; SetFindFn SetFind = nullptr; UnlinkFn Unlink = nullptr;
 bool IsOwned(uintptr_t s, const char* row) { return SetFind(s + B->owned, row, strlen(row)) != s + B->owned + 8; }
 bool OwnBody(uintptr_t s, const char* row) {
     if (IsOwned(s, row)) return true;
+    if (GuestSkips(s, "making a row yours")) return false;
     GStr g{ row, strlen(row) };
     OwnGame(s, &g, false, -1);
     bool ok = IsOwned(s, row);
@@ -722,6 +784,7 @@ bool OwnBody(uintptr_t s, const char* row) {
     return ok;
 }
 bool Unown(uintptr_t s, const char* row) {
+    if (GuestSkips(s, "taking a row off the board")) return false;
     const uintptr_t head = s + B->owned + 8, node = SetFind(s + B->owned, row, strlen(row));
     if (node == head || !node) return false;
     uintptr_t z = Unlink(node, head);
@@ -735,6 +798,7 @@ bool Unown(uintptr_t s, const char* row) {
 // the state from its order, 0x1029EF0 the owner). The kit's spawns of mods' rows come without them, so the game's
 // send-back (and the board) did not see them as yours: Claim sets both (in bounds of the two byte vectors).
 bool Claim(uintptr_t s, uint64_t i) {
+    if (GuestSkips(s, "claiming a machine")) return false;
     const int player = At<int>(s + B->player);
     uint8_t *st = At<uint8_t*>(s + B->state), *ste = At<uint8_t*>(s + B->state + 8);
     uint8_t *ow = At<uint8_t*>(s + B->owner), *owe = At<uint8_t*>(s + B->owner + 8);
@@ -770,6 +834,7 @@ void SweepBody(uintptr_t s) {
     const uint32_t t = Tick(s);
     if ((uint32_t)(t - g_sweepAt) < 600) return;          // (a site loaded at an earlier tick sweeps at once)
     g_sweepAt = t;
+    if (!net::IsHost(s)) return;                          // the host's game keeps who owns what
     const int player = At<int>(s + B->player);
     uint8_t *st = At<uint8_t*>(s + B->state), *ste = At<uint8_t*>(s + B->state + 8);
     uint8_t *ow = At<uint8_t*>(s + B->owner), *owe = At<uint8_t*>(s + B->owner + 8);
@@ -1106,8 +1171,51 @@ bool kit::bring::Where(std::uintptr_t site, double& x, double& z, std::uintptr_t
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
 }
+bool kit::bring::SpawnExcavatorBucket(std::uintptr_t site, const char* id, char* out, std::size_t n) {
+    if (!kbr::g_ok || !site) {
+        snprintf(out,n,"enter a site first");
+        return false;
+    }
+    kbr::Ref ref;
+    if (!kbr::GetRef(site,ref)) {
+        snprintf(out,n,"player position unavailable");
+        return false;
+    }
+    char made[16];
+    if (kbr::SpawnBeside(site,id,"planing_bucket",ref,true,made,sizeof made,out,n,false) < 0) return false;
+    snprintf(out,n,"spawned beside you");
+    return true;
+}
+// Multiplayer check (read only): a hitched trailer (+0xDA8 = the towing machine) should be simulated by the same
+// game as its tow. If not, each game runs its own physics for the pair and the trailer overshoots/jumps on the
+// others' screens. Logs each mismatched pair once; the two-player test says if this is the cause.
+static std::uintptr_t TowOf(std::uintptr_t m) {
+    __try { return *(std::uintptr_t*)(m + 0xDA8); } __except (EXCEPTION_EXECUTE_HANDLER) { return 0; }
+}
+static void HitchCheckBody(std::uintptr_t site) {
+    static ULONGLONG next = 0; ULONGLONG now = GetTickCount64();
+    if (!net::Online(site) || now < next) return;
+    next = now + 2000;
+    static std::vector<std::pair<std::uintptr_t, int>> told;
+    for (std::uint64_t i = 0, n = kbr::Count(site); i < n; i++) {
+        std::uintptr_t m = kbr::Mach(site, i);
+        if (!m) continue;
+        std::uintptr_t tow = TowOf(m);
+        if (!tow || tow == m) continue;
+        int st = net::SimulatorOfMachine(site, tow);
+        if (st == -2) continue;                          // not a machine on the site: not a hitch
+        int sm = net::Simulator(site, i);
+        if (sm < 0 || st < 0 || sm == st) continue;
+        bool seen = false; for (auto& t : told) if (t.first == m && t.second == st) seen = true;
+        if (seen) continue;
+        told.push_back({ m, st });
+        kbr::Log("net: %s is hitched to %s but simulated by player %d, the tow by player %d (desync risk)",
+            kbr::Name(m).c_str(), kbr::Name(tow).c_str(), sm, st);
+    }
+}
 void kit::bring::Tick(std::uintptr_t site) {
     if (!kbr::g_ok || !site) return;
+    HitchCheckBody(site);
     __try { kbr::TickBody(site); } __except (EXCEPTION_EXECUTE_HANDLER) {}
     __try { kbr::CmdTick(site); } __except (EXCEPTION_EXECUTE_HANDLER) {}
     __try { kbr::SweepBody(site); } __except (EXCEPTION_EXECUTE_HANDLER) {}
@@ -1119,6 +1227,7 @@ void kit::bring::Tick(std::uintptr_t site) {
 static int MoveToBody(std::uintptr_t site, const char* name, float x, float z, float yawDeg) {
         for (std::uint64_t i = 0, n = kbr::Count(site); i < n; i++) {
             if (kbr::Name(kbr::Mach(site, i)) != name) continue;
+            if (kbr::NotMine(site, i)) return -1;
             float p[3] = { x, z, yawDeg * 0.017453292f };
             bool ok = kbr::Put(site, i, 0, p, 1);
             kbr::Log("kit: %s moved by a script to (%.1f, %.1f)%s", name, x, z, ok ? "" : ": the game would not");

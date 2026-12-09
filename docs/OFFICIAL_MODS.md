@@ -79,6 +79,46 @@ Rules of the copy (they are in the loader's `mod_dirs.cpp`):
   directly in it are copied: the game reads no subfolders.
 - If the game's mods folder does not exist yet, the game makes it on its first start: start the game once more.
 
+## What changed in 48a77946f76f: mod format 2
+
+Staging build **0.2.0 48a77946f76f** (Steam build 27267753, 2026-12-09) came with a new `dirt-town-mods.zip`, and
+the game's own mods are now **format 2**. The game refuses every format 1 mod with
+`mod.toml: written for mod format 1, this game reads 2`: their item files have to be written again.
+
+- **A machine is rows that pass signals.** An item file is a few rigid bodies on joints, and one row for each part
+  the machine has: `[[seat]]`, `[[engine]]` (with a governor), `[[control]]`, `[[filter]]` (the travel mix),
+  `[[pump]]`, `[[ram]]`, `[[track_pair]]`, `[[hydrostatic_drive]]`, `[[grade_hold]]`, `[[hitch]]`,
+  `[[recovery]]`, `[model]` with `[[lamp]]`, `[wipers]`, `[exhaust]`, `[[key_fob]]`, `[[driver]]`, `[[screen]]`
+  and `[[light_bar]]`, and the voices `[[engine_voice]]`, `[[pump_voice]]`, `[[track_voice]]`, `[[klonk]]` and
+  `[[horn]]`. A row reads another row's output by name, `"blade_lift.value"`, `"drive.push"`.
+- **Gone:** `[tyres]`, `[[axle]]`, `[joint.ram]`, `[[mount]]`, `[seat]`, `[camera]`, `[tracks]`, `[drive]`,
+  `[[bucket]]`, `[[intake]]`, `[[outlet]]`, `[mesh]`, `[paint]`, `[[cylinder]]`, `[[link]]`, `[[rocker]]`,
+  `[[sound]]`, `[script]` and `[render]`.
+- **Not possible yet in format 2:** wheels and tyres, trailers and attachments (a machine without a seat is not at
+  the station, and nothing carries or tows it), more than one track pair. One of each: seat, engine, pump, drive,
+  grade hold, hitch, screen. So the heavy haul truck, its trailers and the long-hood dump truck **cannot** be made
+  in format 2 yet; a tracked machine can.
+- **Three scripts:** `[scripts] step`, `render` and `cab`, each in its own Luau state, and `[tune]` figures every
+  script reads as `tune.<name>`.
+- **Models:** `[model]` (was `[mesh]`) with `axes`, `offset`, `inside` (the cab's parts), `lit`, colours and
+  `[model.paint]`; new optional files beside it: the **far copy** (`.coarse`, `tools/mod_coarse.py`), the **walk
+  surface** (`.walk.toml`, `tools/mod_walk.py`) and the **rig** (`.toml`: belt shoes, track wheels, cylinders,
+  hoses). The packer `tools/mod_build.py` is unchanged.
+- The example is the game's own crawler dozer, written as a mod.
+
+What the loader does about it (2.3.1):
+
+- It reads the format the game takes from the game itself (the number in its own refusal line), and copies only the
+  `official\` folders whose `mod.toml` has that `format`. A folder of another format is not copied, and a copy of it
+  the loader made before is taken out of the game's mods folder, so the MODS page does not fill with refusals. The
+  player is told once which mods carry machines in an older format.
+- A mod can carry one folder per format, `official\<id>_f1\` and `official\<id>_f2\`, with the same mod id in
+  each: on every build only the one the game reads is copied, so the same zip works on d688, 6567 and 48a7.
+- A mod whose `official\` folders are all of another format is loaded as a loader mod (its DLL, files and
+  settings still load; its machines do not).
+- The loader's Luau libraries (`loader`, `world`, `terrain`) are in all three of a format 2 item's scripts. See
+  [LUAU.md](LUAU.md#format-2-step-render-and-cab).
+
 ## What changed in 0.2.0
 
 Staging build **0.2.0 6567e33bb70c** (2026-12-08) came with a new `dirt-town-mods.zip`:

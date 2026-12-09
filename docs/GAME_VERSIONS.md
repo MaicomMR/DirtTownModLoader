@@ -12,12 +12,13 @@ Which Dirt Town the loader and your mods work on, how the loader finds out, and 
 
 ## The short answer
 
-Loader 2.2.0 knows three game builds:
+Loader 2.3.1 knows four game builds:
 
-| build | Steam branch (2026-12-08) | what the loader does there |
+| build | Steam branch (2026-12-09) | what the loader does there |
 |---|---|---|
 | **0.1.0 9b728dc85f75** | public | everything: files, maps, code mods and their events, machines from mods (`[[catalog]]`), the F10 spawner |
-| **0.2.0 6567e33bb70c** | staging | the same as d688fe6ae923 below (since 2.2.0; this build keeps the site in another register, so the loader has its own hooks for it) |
+| **0.2.0 48a77946f76f** | staging | the same as 6567e33bb70c below (since 2.3.1; Steam build 27267753, 2026-12-09). The game's own mods are now **format 2** (see [OFFICIAL_MODS.md](OFFICIAL_MODS.md#what-changed-in-48a77946f76f-mod-format-2)): the loader copies only `official` folders written in format 2 |
+| **0.2.0 6567e33bb70c** | staging until 2026-12-09 | the same as d688fe6ae923 below (since 2.2.0; this build keeps the site in another register, so the loader has its own hooks for it) |
 | **0.1.0 d688fe6ae923** | staging until 2026-12-08 | files, maps, code mods and their events (tick, frame, draw_item, cab_screen, camera), the F10 spawner (since 2.1.1: the forward station's own catalog and order; Steam build 27212622; replaced on staging by 0.2.0, Steam build 27236198). Machines come from the game's **own** mods (format 1, see [OFFICIAL_MODS.md](OFFICIAL_MODS.md)): a mod zip with an `official` folder is put in the game's mods folder for you |
 
 d688fe6ae923 is the first build with the game's own mod support (the MODS button on the main menu). From that build on,

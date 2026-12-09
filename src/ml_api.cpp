@@ -1,6 +1,7 @@
 // sdk/modloader.h, the loader's side: what code mods get (see ml_api.h).
 #include "ml_api.h"
 #include "luau_bridge.h"
+#include "net.h"
 #include "inspector.h"
 #include "mod_config.h"
 #include "kit_bring.h"
@@ -384,6 +385,8 @@ void Init(std::uint8_t* game, LogFn log) {
     g_api.game_id = mods::GameId().c_str(); g_api.game_version = mods::GameNumber().c_str();
     g_api.steam_branch = mods::SteamBranch().c_str(); g_api.engine = 0;
     g_api.luau = nullptr; g_api.LuauFunction = &luau::LuauFunction;
+    g_api.Session = &luau::Session;
+    g_api.Simulator = &net::SimulatorOfMachine;
     if (luau::Init(game, Log, &g_api)) g_api.luau = luau::Api();
     inspector::Init(game, Log);
 }

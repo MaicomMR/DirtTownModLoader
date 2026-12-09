@@ -151,7 +151,10 @@ leaves your list. Files you changed in the editor are kept, and so are your save
 the copied site stays in your list: delete its folder from `%APPDATA%\Dirt Town\<player id>\sites\` yourself.
 
 **Does it work in multiplayer?**
-Not tested yet: it is made and tested for single player. On staging, machines are the game's own mods: the game checks
+Made for it on staging (2.3.1), with everyone on the same mods and loader; a full two-player test is still to come.
+Scripts can tell whether they run on the host's game (`loader.is_host()`), and the loader's world-changing calls
+(money, jobs, weather, spawning, moving, digging) only work on the host's game, so the players' worlds stay the
+same. On staging, machines are the game's own mods: the game checks
 that every player has the same ones, file for file (its MODS page shows each mod's content code), and refuses a join
 when they differ. Nothing is downloaded for you: every player copies the same mods. The rest of what the loader does (maps, file mods, code mods, the F10 spawner) happens only on your own PC,
 so everyone should have the same loader version and the same mods. Players on staging 0.2.0 can only join others on

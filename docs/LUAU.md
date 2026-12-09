@@ -1,7 +1,7 @@
 # Luau scripts with the loader
 
-Dirt Town runs the scripts of its own mod format (a `.luau` file named by an item's `[script]` or `[render]`, see
-[OFFICIAL_MODS.md](OFFICIAL_MODS.md)) in a sandbox: a script sees only its own machine, through the game's
+Dirt Town runs the scripts of its own mod format (a `.luau` file named by an item's `[scripts]` table in format 2, or
+`[script]` / `[render]` in format 1, see [OFFICIAL_MODS.md](OFFICIAL_MODS.md)) in a sandbox: a script sees only its own machine, through the game's
 `machine` table. With the Mod Loader installed (2.3.0 or newer), every such script also gets the global table
 `loader`, and whatever tables code mods add (see [For code mods](#for-code-mods)).
 
@@ -14,6 +14,7 @@ world, terrain, other machines, the economy, weather, the camera). [ROADMAP.md](
 - [The `loader` table](#the-loader-table)
 - [The `world` table](#the-world-table)
 - [The `terrain` table](#the-terrain-table)
+- [Format 2: step, render and cab](#format-2-step-render-and-cab)
 - [Multiplayer and players without the loader](#multiplayer-and-players-without-the-loader)
 - [For code mods](#for-code-mods)
 - [How it works](#how-it-works)
@@ -54,6 +55,10 @@ Do not name a variable `loader` yourself: it would hide the table in that part o
 | `loader.toast(text)` | anywhere | A short note at the top of the screen. |
 | `loader.player_pos()` | anywhere | Where the local player is, as a vector (seated: the machine's place); `nil` before a site runs. |
 | `loader.controlled()` | anywhere | The name of the machine the local player drives (`"lowboy_2"`), or the walker's on foot; `nil` when none. |
+| `loader.session()` | anywhere | Multiplayer: `{ online = true while this game is in a session, host = this game is the host (true in single player), player = this game's player number, 0 for the host }`. Loader 2.3.1. |
+| `loader.is_host()` | anywhere | True when this game changes the world: single player, or the host's game in a session. Loader 2.3.1. |
+| `loader.simulator(name)` | anywhere | Multiplayer: the player number whose game simulates that machine (its driver's, the host's when nobody drives it; 0 in single player), `nil` when there is no such machine. Loader 2.3.1. |
+| `loader.simulated_here(name)` | anywhere | True when this game simulates that machine (always in single player): only there does its `step` run and may a script move it. Loader 2.3.1. |
 
 "Anywhere" means the file's top level, `start()`, `step` and `render`, as in the game's own table.
 
@@ -61,8 +66,8 @@ Do not name a variable `loader` yourself: it would hide the table in that part o
 
 The site: what is on it and what scripts may change. Like `loader`, it is there in every script with loader 2.3.0 or newer; check `if world then`.
 The readers give what this player's game holds right now and return nil before a site runs. The functions that
-change something (`move`, `remove`, `complete_job`, `add_money`, `set_weather`) act on this player's game; see
-[Multiplayer](#multiplayer-and-players-without-the-loader).
+change something (`move`, `remove`, `complete_job`, `add_money`, `set_weather`) act on the host's game only; on a
+guest's game they do nothing. See [Multiplayer](#multiplayer-and-players-without-the-loader).
 
 | Name | What |
 | --- | --- |
@@ -116,6 +121,22 @@ if terrain then
 end
 ```
 
+## Format 2: step, render and cab
+
+On game builds that read the game's mod format 2 (staging 48a77946f76f, 2026-12-09, and later), an item has up to
+three scripts, `[scripts] step`, `render` and `cab`, each in a Luau state of its own. The loader puts its tables in
+all three. Where to call what:
+
+| script | runs on | use the loader for |
+|---|---|---|
+| `step(dt)` | the one game that simulates the machine | everything, including the calls that change the world (`world.set_weather`, `add_money`, `remove`, `move`, `complete_job`, `loader.spawn`, `terrain.dig`, `fill`, `flatten`) |
+| `render(dt)` | every game that has the machine | reading only: `world`, `terrain.height`, `loader.show`, `loader.marker`. A world change here would run once on every player's game |
+| `cab(dt, fresh)` | only the game whose eye is in this cab | `loader.show`, `loader.key_held`, readings |
+
+The game's own `tune` table and handles (`machine.ram`, `machine.body`, ...) are the game's: see its guide in
+`dirt-town-mods.zip`. The game itself still lets a script read only its own machine; `world.info` and `world.nearest`
+are how a script reads the others.
+
 ## Multiplayer and players without the loader
 
 The game checks that every player has the same mods, file for file. It does not check the loader. So:
@@ -125,10 +146,38 @@ The game checks that every player has the same mods, file for file. It does not 
 - What the `loader` table reads is local to each game (your position, your machine). Use it for what one player
   sees and hears: a note, a sound, a log line. Do not let it change how a machine moves in a session, or two
   games will disagree.
-- The functions that change the game (`terrain.dig/fill/flatten`, `world.move`, `world.remove`,
-  `world.complete_job`, `world.add_money`, `loader.spawn`) belong on the host's game. The ground edits and machines
-  go to the other players the game's own way; money and jobs are the host's. Scripts cannot yet tell who the host is,
-  so in a session let only one player's game call them (a key only the host presses, for example).
+- The functions that change the game (`terrain.dig/fill/flatten`, `world.remove`, `world.complete_job`,
+  `world.add_money`, `world.set_weather`) run on the host's game only. The ground edits go to the other players the
+  game's own way; money and jobs are the host's. On a guest's game (loader 2.3.1) they do nothing and return their
+  "nothing done" value (`false`, `nil` or `0`), with one line in the log the first time. Check `loader.is_host()`
+  before you call them, so a guest's script can say why.
+- `loader.spawn` works on every game: on a guest it goes through the game's own order, which asks the host, and
+  the host's game adds the machine for everyone (the F10 spawner does the same).
+- `world.move` moves a machine only on the game that simulates it (`loader.simulated_here(name)`); elsewhere it
+  returns `false`, because the next state from that game would put the machine back.
+- `step(dt)` runs only on the game that simulates the machine: the driver's. `render` runs on every game. A
+  script's variables are neither saved nor sent: a join, a loaded save, or another player taking the machine over
+  starts the script afresh on that game. Keep what matters in the machine itself (a joint's position, a lever)
+  and read it back in `start()`. An example, from a dump truck with a lifting axle:
+
+  ```lua
+  local axle_up = false
+  function start()
+      axle_up = machine.joint("pusher") > 4   -- the axle stays up for the next driver
+  end
+  ```
+
+- Session checks in a script:
+
+  ```lua
+  local s = loader and loader.session and loader.session()
+  if s and s.online and not s.host then
+      -- a guest: show things, but leave the world to the host
+  end
+  ```
+
+- Every player in a session needs the same mods (the game refuses a join otherwise) and should have the same loader
+  version, so every game's scripts get the same functions.
 - Time of day and props cannot be changed yet: staging 0.2.0 draws daylight whatever the hour, and stands props
   only when a site is built. See [ROADMAP.md](ROADMAP.md).
 
@@ -181,6 +230,10 @@ these, and the loader finds them again. This was checked on two staging builds, 
 
 Source: `src/luau_bridge.cpp`.
 
+Code mods learn about sessions with `ml->Session(&player)` (`ml->version >= 5`, loader 2.3.1): 1 in a session,
+0 in single player; `player` is 0 for the host. A code mod that changes the world does it only when
+`ml->Session(&p) == 0 || p == 0`.
+
 ## Log lines
 
 | Line in `mods\modloader.log` | Meaning |
@@ -191,3 +244,5 @@ Source: `src/luau_bridge.cpp`.
 | `luau: ... API NOT consistent` | A check failed: nothing is changed. Please report it with the log. |
 | `luau: fault 0x... while adding the loader's libraries to a script` | A bug in the loader or a code mod's function: the script runs on without them. |
 | `<mod>: Luau function lib.name added` | A code mod added a function. |
+| `luau: sessions: in-session flag site+0x..., this game's player site+0x...` | Found at start: `loader.session()` works. `(NOT found ...)` means this build is laid out differently: scripts see single player. |
+| `luau: world.add_money on a guest's game: not done, ...` | A script called a world-changing function on a guest's game; only the host's game changes the world. Told once per function. |

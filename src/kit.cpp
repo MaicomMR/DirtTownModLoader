@@ -21,6 +21,7 @@
 #include "kit_dec2.h"
 #include "kit_water.h"
 #include "kit_bring.h"
+#include "kit_excavator.h"
 #include "kit_board.h"
 #include "kit_models.h"
 #include "ml_api.h"
@@ -481,11 +482,12 @@ struct Pack {
 // ================================================================== the mods
 struct CatEntry { std::string name, display, cls, kind, type, carried, group, boxPrefix; bool loose = false; std::string mod, trailer; };
 std::vector<std::string> g_codeMods;                      // mods with events = [...] (engine changes: the loader's build only)
-struct Edit { std::string mod, file; bool hasFind = false, hasRep = false, hasApp = false; std::string find, rep, app, copyFrom, listAdd, shipKind; };
+struct Edit { std::string mod, file; bool hasFind = false, hasRep = false, hasApp = false; std::string find, rep, app, copyFrom, listAdd, shipKind, spawnerDisplay; };
 struct BytePatch { std::string mod; uint64_t va = 0; std::string oldHex, newHex; };
 
 std::vector<CatEntry> g_cat;
 std::vector<BytePatch> g_bp;
+std::map<std::string, SpawnerReplacement> g_spawnerReplacements;
 int g_kitMods = 0;
 
 std::string HexClean(std::string s) { s.erase(std::remove_if(s.begin(), s.end(), [](char c) { return isspace((unsigned char)c); }), s.end()); return Lower(s); }
@@ -500,6 +502,11 @@ bool Skipped(const std::string& rel, bool topLevel) {   // files of a kit mod th
 }
 
 }  // namespace
+
+const SpawnerReplacement* FindSpawnerReplacement(const char* id) {
+    const auto found = g_spawnerReplacements.find(id);
+    return found == g_spawnerReplacements.end() ? nullptr : &found->second;
+}
 
 void LoadMods(const fs::path& game, std::map<std::string, std::string>& over, LogFn log) {
     Log = log; g_game = game;
@@ -580,6 +587,14 @@ void LoadMods(const fs::path& game, std::map<std::string, std::string>& over, Lo
         g_kitMods++;
 
         int ne = 0, nc = 0, nb = 0;
+        if (auto it = doc.arrays.find("excavator_bucket"); it != doc.arrays.end()) {
+            for (auto& row : it->second) {
+                const auto id = GetS(row,"id");
+                const std::string spec = "machines/" + id + ".toml";
+                if (!mine.count(spec) || !kit::excavator::AddBucket({id,GetS(row,"display"),name,spec}))
+                    Log("kit mod %s: excavator bucket %s skipped (id, display, or spec)",name.c_str(),id.c_str());
+            }
+        }
         if (auto it = doc.arrays.find("site_edit"); it != doc.arrays.end())
             for (auto& t : it->second) {
                 Edit e; e.mod = name; e.file = Lower(GetS(t, "file"));
@@ -587,6 +602,8 @@ void LoadMods(const fs::path& game, std::map<std::string, std::string>& over, Lo
                 if (Has(t, "find")) { e.hasFind = true; e.find = GetS(t, "find"); }
                 if (Has(t, "replace")) { e.hasRep = true; e.rep = GetS(t, "replace"); }
                 if (Has(t, "append")) { e.hasApp = true; e.app = GetS(t, "append"); }
+                if (mods::GameHasMods() && e.hasFind && e.hasRep)
+                    e.spawnerDisplay = GetS(t, "spawner_display");
                 edits.push_back(e); ne++;
             }
         // a game with its own mods has no use for the kit's machines (the loader's engine changes are not made there):
@@ -680,6 +697,7 @@ void LoadMods(const fs::path& game, std::map<std::string, std::string>& over, Lo
     bool havePack = pack.Open(KIT_PACK_PATH(game));
     if (!havePack) Log("kit: data.pack could not be read: site edits and catalog entries are not applied");
     std::map<std::string, std::string> text;              // rel -> edited content so far
+    std::map<std::string, SpawnerReplacement> spawnerLabels;
     std::vector<std::string> order;
     std::set<std::string> broken;
     auto base = [&](const std::string& rel, std::string& out) -> bool {
@@ -725,6 +743,7 @@ void LoadMods(const fs::path& game, std::map<std::string, std::string>& over, Lo
             if (!e.find.empty()) for (size_t q = s.find(e.find); q != std::string::npos; q = s.find(e.find, q + 1)) { if (!n) at = q; n++; }
             if (n != 1) { Log("kit: %s, edit on %s: the text to find occurs %zu times (needs exactly 1), edit skipped", e.mod.c_str(), e.file.c_str(), n); continue; }
             s.replace(at, e.find.size(), e.hasRep ? e.rep : "");
+            if (!e.spawnerDisplay.empty()) spawnerLabels[e.file] = { e.spawnerDisplay, e.mod };
         }
         if (e.hasApp) {
             while (!s.empty() && s.back() == '\n') s.pop_back();
@@ -739,6 +758,11 @@ void LoadMods(const fs::path& game, std::map<std::string, std::string>& over, Lo
         fs::path out = cache / P(rel);
         if (!WriteAll(out, text[rel])) { Log("kit: could not write %s", U8(out).c_str()); continue; }
         over[rel] = U8(out);
+        const auto label = spawnerLabels.find(rel);
+        if (label != spawnerLabels.end() && rel.starts_with("machines/") && rel.ends_with(".toml")) {
+            const std::string id = rel.substr(9, rel.size() - 14);
+            g_spawnerReplacements.emplace(id, label->second);
+        }
         text.erase(rel);
         Log("kit: %s edited -> %s", rel.c_str(), U8(out).c_str());
     }
@@ -1543,6 +1567,16 @@ static const LightBuild kLight[] = {
       0x11CFCE2, 0x11CFC0F, 0x177BAF0,
       { 0x20CC768, 0x1B6A2F8, 0x1B6A2F0, 0x20CC7E0, 0x1706DD0, 0x175900E },
       0x158A0, 0x15C8C, 0x15D54, 0x157D0 },
+    // game 0.2.0 (staging 2026-12-09, Steam build 27267753): mapped from 6567 with port_tools (fnpair/offpair, chk_6567.py)
+    { "48a77946f76f", 32450048,
+      0xC3AB30, { 0xEADB99, 0xEAFE60 },
+      0x32B690,
+      0x869D49, 0x851D80, 0x86A8D6, 0xC470E0, "4889fa4c89f1", true,
+      0x866650, "3a9c2470020000", 7,
+      0x84683A, 0x118B270, 0x869676, 0x8517E0, 0x118B0CB, 0x118B15D,
+      0x11E5A62, 0x11E598F, 0x178A870,
+      { 0x20E27C8, 0x1B7B4F8, 0x1B7B4F0, 0x20E2840, 0x1715B50, 0x1767D8E },
+      0x15750, 0x15B3C, 0x15BF4, 0x15680 },
 };
 static const LightBuild* g_light = nullptr;
 
@@ -1588,6 +1622,7 @@ static bool PatchLight(const LightBuild& L) {
     bool imgui = kit::spawner::InitLight(g_ib, L.imgui, Log);
     // the spawner (F10): bring to me, at the station, send back, remove, another one; the game's own catalog and order
     if (imgui) kit::spawner::LightSheet(kit::bring::InitLight(g_ib, L.id, Log));
+    if (kit::spawner::LightSheetOn()) kit::excavator::Init(g_ib,L.id,Log);
     if (imgui && Call5Is(L.hudSite, L.hudFn) && Call5Is(L.lateSite, L.lateFn) && BytesAre(L.lateSite - 6, L.lateBefore) &&
         BytesAre(L.mouseSite, L.mouseBytes)) {
         g_kitHudNext = (uint64_t)(g_ib + L.hudFn);
@@ -1660,3 +1695,23 @@ void PatchGame(LogFn log) {
 }
 
 }  // namespace kit
+
+// the name a player sees for a mod machine's site record: "hooklift_d379_2" -> "Long-hood dump truck 2" (the
+// catalog's display, the game's number kept), "delivered_" taken off. 0 for anything that is not a mod's catalog
+// machine: the asker names it its own way. For code mods (the trainer's labels); the record names stay as they are.
+extern "C" int ModLoaderMachineDisplay(const char* record, char* out, unsigned n) {
+    if (!record || !out || !n) return 0;
+    std::string r = record;
+    if (r.rfind("delivered_", 0) == 0) r.erase(0, 10);
+    std::string num;
+    size_t u = r.find_last_of('_');
+    if (u != std::string::npos && u + 1 < r.size() && r.find_first_not_of("0123456789", u + 1) == std::string::npos) {
+        num = r.substr(u + 1); r.resize(u);
+    }
+    for (const auto& e : kit::g_cat)
+        if (e.type == "machine" && e.name == r && !e.display.empty()) {
+            snprintf(out, n, num.empty() ? "%s" : "%s %s", e.display.c_str(), num.c_str());
+            return 1;
+        }
+    return 0;
+}

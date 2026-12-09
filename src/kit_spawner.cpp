@@ -7,9 +7,12 @@
 // the game's code still has the struct offsets this copy was built with. An order goes through the kit menu's
 // order() (kit_thunks.asm KitCallOrder), so loose boxes, mod trailers and "Bring to me" work as they did on F6.
 #include "kit_spawner.h"
+#include "kit.h"
 #include "inspector.h"
 #include "luau_bridge.h"
+#include "net.h"
 #include "kit_bring.h"
+#include "kit_excavator.h"
 #include "kit_water.h"
 #include "ml_api.h"
 #include "mod_config.h"
@@ -46,7 +49,7 @@ uint8_t* g_ib;
 bool g_on = false;
 char g_keyName[16] = "F10";                               // mod_configs\mod_loader.ini "spawner menu"
 
-struct Row { const uint8_t* row; const char* name; const char* display; uint64_t type; std::string mod, cls; };   // cls: kind for the room check
+struct Row { const void* row; const char* name; const char* display; uint64_t type; std::string mod, cls; bool excavatorBucket = false; };
 std::vector<Row> g_rows;
 
 bool Bytes(uint32_t at, const char* hex) {           // hex with ".." for a byte that may be anything
@@ -247,6 +250,17 @@ void Remove(std::uintptr_t site, const Row& r) {
 }
 
 void Order(std::uintptr_t site, const Row& r) {
+    if (r.excavatorBucket) {
+        char why[128] = "";
+        const bool ok = kit::bring::SpawnExcavatorBucket(site,r.name,why,sizeof why);
+        snprintf(g_note,sizeof g_note,"%s: %s",r.display,why);
+        g_noteAt = GetTickCount64();
+        if (!ok) {
+            snprintf(g_toast,sizeof g_toast,"%s",g_note);
+            g_toastAt = g_toastLong = g_noteAt;
+        }
+        return;
+    }
     uint32_t flags = g_deliver ? 0x10001 : 1;
     // the game's order runs here and now: a machine that comes is on the site when it returns. Nothing new: say why
     // (the game only logs it): the site's 16 buckets and beds; yours already out there (one of each of yours) is brought
@@ -282,7 +296,7 @@ void Order(std::uintptr_t site, const Row& r) {
         if (an != 0) {
             g_noteAt = GetTickCount64();
             if (an > 0) {
-                snprintf(g_note, sizeof g_note, "%s: another one (%s) \xC2\xB7 beside you", r.display, made);
+                snprintf(g_note, sizeof g_note, "%s: another one \xC2\xB7 beside you", r.display);
                 Log("spawner: %s (%s), bring to me: yours was beside you already, another one: %s", r.display, r.name, made);
             } else {
                 snprintf(g_note, sizeof g_note, "%s: %s", r.display, why);
@@ -319,6 +333,11 @@ void Order(std::uintptr_t site, const Row& r) {
     else KitCallOrder(site, r.row, flags);
     const uint64_t after = kit::bring::Machines(site);
     g_noteAt = GetTickCount64();
+    if (!net::IsHost(site)) {                              // a guest: the game asks the host, whose game sends it
+        snprintf(g_note, sizeof g_note, "%s: asked the host for it", r.display);
+        Log("spawner: %s (%s), asked of the host (this game is a guest)", r.display, r.name);
+        return;
+    }
     if (before == UINT64_MAX || after == UINT64_MAX || after > before) {
         snprintf(g_note, sizeof g_note, g_deliver ? "%s ordered \xC2\xB7 waiting at the station" : "%s ordered \xC2\xB7 on its way to you", r.display);
         Log("spawner: %s (%s), %s", r.display, r.name, g_deliver ? "at the station" : "bring to me");
@@ -351,8 +370,19 @@ void LightRows(std::uintptr_t site) {
         Row x{ r, *(const char* const*)r, *(const char* const*)(r + 8), *(const uint64_t*)(r + 0x18) & 0xFFFF, i < stock ? "" : "mod", "" };
         if (!x.name || !x.display || !*x.name) continue;
         if (x.type != 0x100 && x.type != 0x101 && x.type != 0x102 && x.type != 0x1) continue;
+        if (i < stock && x.type == 0x100) {
+            if (const auto* replacement = kit::FindSpawnerReplacement(x.name)) {
+                x.display = replacement->display.c_str();
+                x.mod = replacement->mod;
+                Log("spawner: From mods: %s (%s)", x.display, x.name);
+            }
+        }
         x.cls = x.name;                                  // a row's name is its kind (a mod's item: its id)
         g_rows.push_back(x);
+    }
+    for (const auto& bucket : kit::excavator::Buckets()) {
+        g_rows.push_back({&bucket,bucket.id.c_str(),bucket.display.c_str(),0x101,bucket.mod,"planing_bucket",true});
+        Log("spawner: excavator attachment %s (%s)",bucket.display.c_str(),bucket.id.c_str());
     }
     Log("spawner: the station's catalog: %u rows (%u from mods), %zu on the sheet", n, n > stock ? n - stock : 0, g_rows.size());
 }
@@ -395,7 +425,7 @@ void SelfTestStart(std::uintptr_t site, const std::string& args) {
     g_st.attachments = args.find("attachments") != std::string::npos;
     for (size_t i = 0; i < g_rows.size(); i++) {
         const Row& r = g_rows[i];
-        if (r.cls.empty() || r.type == 0x1) continue;                      // loose boxes: not on the board
+        if (r.cls.empty() || r.type == 0x1 || r.excavatorBucket) continue;  // loose items outside station ownership
         if (r.type == 0x101 && !g_st.attachments) continue;
         g_st.todo.push_back(i);
     }
@@ -614,13 +644,17 @@ void Sheet(std::uintptr_t site) {
                 }
                 ImGui::SetCursorScreenPos(ImVec2(p.x + full - bw, p.y + std::floor((rh - bh) * 0.5f)));
                 // Remove is for mods' rows: the game's own come back from its owned file (classes you drove)
-                const bool off = !site || (g_deliver == 3 && ((r.mod.empty() && !g_light) || r.cls.empty()));
+                const bool off = !site || (r.excavatorBucket && g_deliver != 0) ||
+                    (g_deliver == 3 && ((r.mod.empty() && !g_light) || r.cls.empty()));
                 if (off) ImGui::BeginDisabled();
                 if (Button(btn, ImVec2(bw, 0), false, kCaps * 0.88f, bh) && site) {
                     if (g_deliver == 2) SendBack(site, r); else if (g_deliver == 3) Remove(site, r); else Order(site, r);
                 }
                 if (off) ImGui::EndDisabled();
-                if (site && g_deliver == 3 && off && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+                if (site && r.excavatorBucket && off && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+                    Font f(fLabel,kSmall);
+                    ImGui::SetTooltip("Use Bring to me for excavator bucket mods.");
+                } else if (site && g_deliver == 3 && off && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
                     Font f(fLabel, kSmall);
                     ImGui::SetTooltip(r.mod.empty() ? "The game's own machines: use Send back" : "Loose boxes are not on the board: pick it up or leave it");
                 }

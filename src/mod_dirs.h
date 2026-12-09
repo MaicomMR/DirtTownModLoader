@@ -41,9 +41,11 @@ const std::string& GameId();
 const std::string& GameNumber();
 const std::string& SteamBranch();
 const std::string& SteamBuild();
-// the game has its own mods (format 1, %APPDATA%\Dirt Town\<account>\mods): a mod's official\<folder>\ copies
-// go there and the loader's version of that mod is not loaded. OfficialCopies: "folder (mod)" for each
+// the game has its own mods (%APPDATA%\Dirt Town\<account>\mods): a mod's official\<folder>\ copies of the format
+// the game reads go there and the loader's version of that mod is not loaded. OfficialCopies: "folder (mod)" for each
 bool GameHasMods();
+// the mod format the game's own mods are read in (1 on d688/6567, 2 since 48a77946f76f; 0: no mods of its own)
+int GameModFormat();
 const std::vector<std::string>& OfficialCopies();
 // SHA-256 of a file in hex, "" when it cannot be read
 std::string Sha256File(const std::filesystem::path& p);

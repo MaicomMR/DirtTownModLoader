@@ -1,5 +1,30 @@
 # Changelog
 
+## 2.3.1
+
+- Staging 0.2.0 48a77946f76f (Steam build 27267753, 2026-12-09): the loader's hooks, the F10 spawner, the ml API
+  and the Luau libraries work on it too (6567e33bb70c and d688fe6ae923 still work). The build moved the site's
+  fields and the machine's (+0x200); `world.money` and `terrain.material` are found on it by new patterns.
+- The game's own mods are format 2 on 48a77946f76f. The loader reads the format the game takes from the game and
+  copies only the `official\` folders of that format; copies of another format it made before are taken out of the
+  game's mods folder, and the player is told once which mods need an update. A mod may carry one `official\`
+  folder per format. See OFFICIAL_MODS.md, What changed in 48a77946f76f.
+- Luau: the loader's tables are in all three scripts of a format 2 item (step, render, cab). LUAU.md says which
+  calls belong in which.
+- `world.money` is also found on d688fe6ae923 now.
+- Staging 0.2.0 (6567e33bb70c): mods can add excavator buckets with their own model and digging. A
+  `[[excavator_bucket]]` row (id, display) and the mod's `machines/<id>.toml`; F10 lists them under From mods,
+  Bring to me. See MOD_FORMAT.md, Excavator buckets.
+- Multiplayer, made with the game's own network: the F10 spawner and `loader.spawn` on a guest go through the
+  game's order and its spawn beside you (the shop's), which ask the host, so a machine appears on every game. A
+  machine is moved or put down only by the game that simulates it, and a guest's game leaves who owns what to the
+  host. New `loader.simulator(name)`, `loader.simulated_here(name)` and `MLApi.Simulator`.
+- Multiplayer: `loader.session()` (online, host, player) and `loader.is_host()` for mod scripts, and
+  `MLApi.Session` (API 5) for code mods, found on every staging build by pattern. On a guest's game the calls that
+  change the world (`world.set_weather`, `add_money`, `remove`, `complete_job`, `terrain.dig`, `fill`, `flatten`)
+  are not made, with one line in the log: only the host's game owns the site, so a
+  change on one guest's game would leave the players' worlds apart. See LUAU.md, Multiplayer.
+
 ## 2.3.0 - 2026-12-08
 
 - Luau for modders: every script of a mod in the game's own format now also gets a `loader` table: the loader and game
@@ -236,3 +261,4 @@ The loader shipped inside each mod's zip. Over the 1.x versions it gained data o
 installed into player profiles, support for Spawn Menu kit mods and catalog rows, zipped mods (1.9), the
 F10 spawner in the game's paper look, settings files in `mod_configs` (1.8.3), the self-update between copies (1.6),
 and the on-screen loader notes.
+

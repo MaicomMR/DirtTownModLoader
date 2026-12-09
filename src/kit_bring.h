@@ -47,6 +47,7 @@ int Another(std::uintptr_t site, const char* row, const char* cls, char* made, s
 // "Bring to me" while you sit in a machine (the game refuses its order then): yours out on the site put down beside
 // your machine, else a new one spawned there and made yours. 1 done (out says what), 0 on foot, -1 out says why
 int Seated(std::uintptr_t site, const char* row, const char* cls, int kind, char* made, std::size_t mn, char* out, std::size_t n);
+bool SpawnExcavatorBucket(std::uintptr_t site, const char* id, char* out, std::size_t n);
 // the game's own send-back (as the forward station board's) of your machine of this row: true when sent (or asked of
 // the host); out says what happened in a few words
 bool SendBack(std::uintptr_t site, const char* row, char* out, std::size_t n);

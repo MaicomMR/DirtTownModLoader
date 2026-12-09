@@ -33,10 +33,11 @@
 extern "C" {
 #endif
 
-#define ML_API_VERSION 4                                 // MLApi below; a newer loader keeps every older version
+#define ML_API_VERSION 5                                 // MLApi below; a newer loader keeps every older version
                                                          // 1: loader 2.0.0-2.0.2   2: 2.0.3, adds HookCall
                                                          // 3: 2.0.4, adds game_id, game_version, steam_branch, engine
                                                          // 4: 2.3.0, adds luau, LuauFunction
+                                                         // 5: 2.3.1, adds Session
 
 // ---- events (mod.toml events = [...] uses the names in quotes)
 typedef enum MLEvent {
@@ -145,6 +146,20 @@ typedef struct MLApi {
     // the game's own globals and the loader's libraries cannot be replaced). Call it from DllMain: scripts made
     // after the call get it. fn is a lua_CFunction: int fn(lua_State* L), its results pushed, their count returned.
     int (*LuauFunction)(const char* mod, const char* lib, const char* name, int (*fn)(void* L));
+
+    // ---- version 5 (loader 2.3.1). Only read these when version >= 5.
+
+    // Multiplayer. 1 while this game is in a session (hosting or joined), 0 in single player. *player (may be null)
+    // gets this game's player number in it: 0 is the host. Only the host's game owns the site: money, the shop,
+    // jobs, the weather and the ground written on a guest's game stay on that game alone and the players' worlds
+    // drift apart, so a code mod that changes the world does it only when Session(&p) == 0 || p == 0.
+    // Everyone in a session needs the same mods (the game compares official-format mods file for file).
+    int (*Session)(int* player);
+    // Which player's game simulates this machine: its driver's, the host's when nobody drives it (0 in single player;
+    // -1 unknown, -2 not on the site). Only that game runs its step() and its state streams from there to the others,
+    // so only that game moves it, puts it down or writes its joints. Keep a machine's own state in its joints: they
+    // reach every player with the machine and come back on a join or a hand-over, where script variables reset.
+    int (*Simulator)(uintptr_t site, uintptr_t machine);
 } MLApi;
 
 // ---- the game's Luau C API (Luau's lua.h / lualib.h, same meaning, L is a lua_State*). Raise errors with

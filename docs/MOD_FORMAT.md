@@ -182,6 +182,29 @@ Keys a loader does not know are ignored, so `mod.toml` files made for other load
 read; plain `[tables]` are ignored too. Write the top-level keys at the top of the file, before the first `[[...]]`.
 A `mod.toml` that is not valid TOML is not used (the log names the line), and neither are the mod's files next to it.
 
+On staging, a `[[site_edit]]` that replaces part of `machines/<id>.toml` can set `spawner_display`.
+When the edit applies, F10 moves the existing stock machine row to **From mods** and uses this label.
+The row keeps its original machine ID and station orders.
+
+### Excavator buckets (2.3.1, staging 0.2.0 6567e33bb70c)
+
+A mod can add buckets for the game's excavator, each with its own model, size and digging:
+
+```toml
+[[excavator_bucket]]
+id = "wide_ditch"               # lower case, 2 to 12 letters, digits or _
+display = "Wide ditching bucket"  # the name in F10
+```
+
+- The mod carries `machines/<id>.toml`: a copy of the game's planing bucket spec (`machines/planing_bucket.toml` from
+  data.pack) with your own `[mesh]` file and `[bucket]` values (profile, pins, width, teeth, shell, mass...). Ship
+  the mesh it names in `machines/` too.
+- F10 lists each bucket under **From mods**; **Bring to me** puts it down beside you and the excavator picks it up
+  with its attachment lock, like the game's own buckets. A bucket can not be bought at the forward station.
+- An id may not be the start of `planing_bucket` or of another mod's bucket id (the loader tells them apart by the
+  spawned name, `<id>_<n>`). A bucket that breaks a rule is skipped with a log line.
+- Other game builds: the buckets are not offered (the log says `excavator buckets: ... unavailable`).
+
 ### Rules that keep every mod working together
 
 - **Never change `dirttown.exe` or `data.pack` on disk.** Everything is done in memory at start; a patched

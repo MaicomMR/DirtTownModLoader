@@ -456,7 +456,30 @@ namespace {
 // game that copy goes to the game's mods folder (each account's that has one) and the loader's own version of the mod
 // is not loaded. The copies carry a .modloader file (the game ignores it): only those are updated or taken away.
 bool g_gameMods = false;
+int g_gameFormat = 0;                                     // the mod format the game reads (1 since d688, 2 since 48a77946f76f)
 std::vector<std::string> g_official;                      // "folder (mod)" installed or up to date this start
+std::vector<std::string> g_oldFormat;                     // "mod: folder (format N)" not copied: the game reads another format
+
+// the bytes right after text in the game's read-only data ("" when it is not there)
+std::string ImageAfter(const char* text, size_t n) {
+    auto base = (const uint8_t*)GetModuleHandleW(nullptr);
+    auto nt = (const IMAGE_NT_HEADERS*)(base + ((const IMAGE_DOS_HEADER*)base)->e_lfanew);
+    auto sec = IMAGE_FIRST_SECTION(nt);
+    size_t k = strlen(text);
+    for (int i = 0; i < nt->FileHeader.NumberOfSections; i++, sec++) {
+        if ((sec->Characteristics & (IMAGE_SCN_MEM_EXECUTE | IMAGE_SCN_MEM_WRITE)) || !(sec->Characteristics & IMAGE_SCN_CNT_INITIALIZED_DATA)) continue;
+        const char* s = (const char*)base + sec->VirtualAddress;
+        size_t m = sec->Misc.VirtualSize < sec->SizeOfRawData ? sec->Misc.VirtualSize : sec->SizeOfRawData;
+        for (size_t j = 0; j + k + n <= m; j++) if (s[j] == text[0] && !memcmp(s + j, text, k)) return std::string(s + j + k, n);
+    }
+    return "";
+}
+// the game's own refusal line names the format it reads: "mod.toml: written for mod format %d, this game reads 2"
+int ReadGameFormat() {
+    std::string d = ImageAfter(", this game reads ", 2);
+    if (d.empty() || d[0] < '1' || d[0] > '9') return 1;  // not found: the first builds with mods read format 1
+    return (d.size() > 1 && d[1] >= '0' && d[1] <= '9') ? (d[0] - '0') * 10 + (d[1] - '0') : d[0] - '0';
+}
 
 bool ImageHas(const char* text) {
     auto base = (const uint8_t*)GetModuleHandleW(nullptr);
@@ -529,12 +552,23 @@ std::string ReadAll(const fs::path& p) {
     if (FILE* f = _wfopen(p.c_str(), L"rb")) { char b[4096]; size_t n; while ((n = fread(b, 1, sizeof b, f)) > 0) d.append(b, n); fclose(f); }
     return d;
 }
-// the mod's official\<folder>\ copies into each game mods folder; true when it has any
+// the mod's official\<folder>\ copies into each game mods folder; true when it has any the game reads.
+// A folder's mod.toml says its format; only folders of the format this game reads are copied, so a mod may carry
+// one folder for each format (official\<id>_f1\, official\<id>_f2\, ...) and work on every build. A folder of
+// another format is not copied (the game would refuse it), and a copy of it the loader made before is taken out.
 bool InstallOfficial(const std::string& mod, const fs::path& dir, const std::vector<fs::path>& targets, std::set<std::wstring>& mine) {
     std::error_code ec;
     bool any = false;
     for (auto& e : fs::directory_iterator(dir / "official", ec)) {
         if (!e.is_directory(ec) || !fs::is_regular_file(e.path() / "mod.toml", ec)) continue;
+        std::string fv;
+        int fmt = TopKey(e.path() / "mod.toml", "format", fv) ? atoi(fv.c_str()) : 0;
+        if (fmt != g_gameFormat) {
+            Log("mod %s: official\\%s is written for the game's mod format %d, this game reads %d: not copied to the "
+                "game's mods folder", mod.c_str(), U8(e.path().filename()).c_str(), fmt, g_gameFormat);
+            g_oldFormat.push_back(mod + ": " + U8(e.path().filename()) + " (format " + std::to_string(fmt) + ")");
+            continue;
+        }
         any = true;
         std::string stamp = "made by the Dirt Town Mod Loader from " + U8(e.path()) + "\n" + Fingerprint(e.path());
         for (auto& t : targets) {
@@ -629,6 +663,7 @@ void MoveFromGameFolders(const fs::path& root, const std::vector<fs::path>& game
 }  // namespace
 
 bool GameHasMods() { return g_gameMods; }
+int GameModFormat() { return g_gameFormat; }
 const std::vector<std::string>& OfficialCopies() { return g_official; }
 
 void Prepare(const fs::path& game, const char* loaderVersion, LogFn log) {
@@ -640,9 +675,12 @@ void Prepare(const fs::path& game, const char* loaderVersion, LogFn log) {
         g_branch.empty() ? "(not from Steam)" : g_branch.c_str(), g_build.empty() ? "?" : g_build.c_str());
     g_mineText = loaderVersion; g_mine = VersionKey(loaderVersion);
     g_gameMods = ImageHas("mod: loaded");
+    g_gameFormat = g_gameMods ? ReadGameFormat() : 0;
+    g_oldFormat.clear(); g_official.clear();
     std::vector<fs::path> gameMods = g_gameMods ? GameModDirs() : std::vector<fs::path>();
     std::set<std::wstring> mine;                           // the game mods folders' copies still wanted
-    if (g_gameMods) Log("game: it has its own mods (%zu mods folder%s): mods with an official folder go there", gameMods.size(), gameMods.size() == 1 ? "" : "s");
+    if (g_gameMods) Log("game: it has its own mods, format %d (%zu mods folder%s): mods with an official folder of that format go there",
+                        g_gameFormat, gameMods.size(), gameMods.size() == 1 ? "" : "s");
     std::error_code ec;
     fs::path root = game / "mods";
     fs::remove(root / "modloader_branch.txt", ec);         // 1.8's notice marker (modloader_notices.txt now)
@@ -810,6 +848,14 @@ void Report(int updatedTo) {
         std::string t = "These zips in mods could not be used:\n", key = "broken";
         for (auto& b : g_broken) { t += "\n  - " + b; key += "|" + b; }
         t += "\n\nDownload them again, or unzip them into mods yourself.";
+        Notice(key, t);
+    }
+    if (!g_oldFormat.empty()) {
+        std::string t = "These mods carry machines in an older format of the game's own mods. This game reads mod format " +
+                        std::to_string(g_gameFormat) + ", so their machines are not copied to the game's mods folder and are "
+                        "not at the station:\n", key = "format" + std::to_string(g_gameFormat);
+        for (auto& o : g_oldFormat) { t += "\n  - " + o; key += "|" + o; }
+        t += "\n\nWait for an update of the mod made for this version of Dirt Town.";
         Notice(key, t);
     }
     if (!g_wrongGame.empty()) {

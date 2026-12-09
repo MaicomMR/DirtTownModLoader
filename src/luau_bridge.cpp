@@ -11,6 +11,7 @@
 // refers to the string "dig.handles" and calls luaL_sandbox (a function that starts with a lua_pushnil call).
 // A new game build moves all of these, and the loader follows them.
 #include "luau_bridge.h"
+#include "net.h"
 #include "ml_api.h"
 #include "../sdk/modloader.h"
 #include <windows.h>
@@ -198,7 +199,8 @@ void FindSiteFields() {
     // its "sell: %splayer %d sold" log line
     if (std::uint32_t ml = LeaOfPrefix("sell: %splayer %d sold")) {
         for (std::uint32_t i = ml > 0x80 ? ml - 0x80 : 0; i < ml; i++)
-            if (g_ib[i] == 0xC5 && g_ib[i + 1] == 0xFB && g_ib[i + 2] == 0x11 && (g_ib[i + 3] & 0xF8) == 0x80 && g_ib[i + 3] != 0x84) {
+            // modrm: [reg + disp32] from any xmm (xmm0 on 6567, xmm1 on 48a77946f76f), no SIB
+            if (g_ib[i] == 0xC5 && g_ib[i + 1] == 0xFB && g_ib[i + 2] == 0x11 && (g_ib[i + 3] & 0xC0) == 0x80 && (g_ib[i + 3] & 7) != 4) {
                 std::uint32_t d; memcpy(&d, g_ib + i + 4, 4);
                 if (d > 0x1000 && d < 0x100000) { g_sf.money = d; break; }
             }
@@ -210,6 +212,59 @@ void FindSiteFields() {
         g_sf.tick, g_sf.temp, g_sf.rain, g_sf.snow, g_sf.wet, g_sf.season, g_sf.ok ? "" : ": NOT all found, world.weather is off");
 }
 
+
+// ---- sessions (multiplayer): whether this game is in one and which player it is (0 is the host). The game's own
+// "ask the host" routine checks both before it sends anything: it tests the session flag (cmp byte [reg + disp32], 0)
+// just before it picks the text "not in this session", and further on loads this game's player number into edx
+// (mov edx, [reg + disp32]) to pass on as the asker. 6567: +0x16448 and +0x15D54, d688: +0x15E28 and +0x15734,
+// 9b728: +0x15A88 and +0x153B4.
+bool ReadSite(std::uint32_t off, void* out, std::size_t n);
+struct SessionFields { std::uint32_t online = 0, player = 0, owners = 0, spawnBeside = 0; } g_ss;
+void FindSession() {
+    if (std::uint32_t l = LeaOfPrefix("not in this session")) {
+        for (std::uint32_t i = l > 0x40 ? l - 0x40 : 0; i < l; i++)
+            if (g_ib[i] == 0x80 && (g_ib[i + 1] & 0xF8) == 0xB8 && g_ib[i + 6] == 0) { memcpy(&g_ss.online, g_ib + i + 2, 4); break; }
+        for (std::uint32_t i = l; i < l + 0x200 && i + 7 <= g_textHi; i++) {
+            if (g_ib[i] == 0x41 && g_ib[i + 1] == 0x8B && (g_ib[i + 2] & 0xF8) == 0x90) { memcpy(&g_ss.player, g_ib + i + 3, 4); break; }
+            if (g_ib[i] == 0x8B && (g_ib[i + 1] & 0xF8) == 0x90 && g_ib[i + 1] != 0x94) { memcpy(&g_ss.player, g_ib + i + 2, 4); break; }
+        }
+    }
+    // who simulates each machine: a vector<int32> by machine number, the player's (the game's "asked of its simulator"
+    // test: mov rcx, [rsi + disp32] ... cmp [rcx + rdx*4], r15d with the player's number). 6567: +0x15D58
+    if (std::uint32_t l = LeaOfPrefix(": asked of its simulator"))
+        for (std::uint32_t i = l > 0x40 ? l - 0x40 : 0; i + 7 < l; i++)
+            if ((g_ib[i] == 0x48 || g_ib[i] == 0x49) && g_ib[i + 1] == 0x8B && (g_ib[i + 2] & 0xF8) == 0x88) {
+                std::uint32_t d; memcpy(&d, g_ib + i + 3, 4);
+                if (d == g_ss.player + 4) { g_ss.owners = d; break; }
+            }
+    // the game's spawn beside the player (the shop's): asks the host on a guest, tells every guest on the host
+    if (std::uint32_t l = LeaOfPrefix("spawn beside: %s asked of the host")) {
+        std::uint32_t b = 0, e = 0;
+        static const std::uint8_t kPro[] = { 0x53, 0x48, 0x83, 0xEC, 0x40, 0x49, 0x89, 0xCA, 0x49, 0x89, 0xD3, 0x4C, 0x89, 0xC3 };
+        if (FuncOf(l, &b, &e) && !memcmp(g_ib + b, kPro, sizeof kPro)) g_ss.spawnBeside = b;   // (site, row, why, flag)
+    }
+    auto sane = [](std::uint32_t d) { return d >= 0x1000 && d < 0x40000; };
+    if (!sane(g_ss.online) || !sane(g_ss.player)) g_ss = {};
+    Log("luau: sessions: in-session flag site+0x%X, this game's player site+0x%X, simulators site+0x%X, spawn beside "
+        "game+0x%X%s", g_ss.online, g_ss.player, g_ss.owners, g_ss.spawnBeside,
+        g_ss.online ? "" : " (NOT found: scripts see single player, and nothing is held back on a guest)");
+}
+// in a multiplayer session (host or guest)
+bool Online() { std::uint8_t b = 0; return g_ss.online && ReadSite(g_ss.online, &b, 1) && b; }
+// this game's player number in the session (0 the host, and 0 in single player)
+int PlayerNo() { std::int32_t p = 0; if (!Online() || !ReadSite(g_ss.player, &p, 4)) return 0; return p; }
+// whose game changes the world: single player, or the host's in a session
+bool IsHost() { return !Online() || PlayerNo() == 0; }
+// a world-changing call on a guest's game is not made: the host's game owns the site, and a change made on one guest's
+// game alone would leave the players' worlds apart. Told once a call in the log.
+bool GuestRefused(const char* fn) {
+    if (IsHost()) return false;
+    static std::vector<std::string> told;
+    for (auto& t : told) if (t == fn) return true;
+    told.push_back(fn);
+    Log("luau: %s on a guest's game: not done, only the host's game changes the world in a session (loader.is_host())", fn);
+    return true;
+}
 
 // ---- `terrain`: the ground under any point. Every machine carries the game's own ground queries as std::function
 // members (what the game's body:height() and body:ground() use): a height at (x, z), a material id at a point, and
@@ -231,7 +286,11 @@ void FindTerrain() {
     static const std::uint8_t h[] = { 0x48, 0x83, 0xEC, 0x78, 0x4C, 0x8B, 0x49, 0x08, 0x48, 0x63, 0xD2, 0x48, 0x8D, 0x44, 0x24, 0x5F };
     static const std::uint8_t m[] = { 0x56, 0x53, 0x48, 0x83, 0xEC, 0x78, 0x4C, 0x8B, 0x4A, 0x08, 0x48, 0x8D, 0x44, 0x24, 0x5F, 0x48,
                                       0x89, 0xCB, 0x48, 0x89, 0xD6, 0x48, 0x83, 0xE0, 0xE0 };
+    // 48a77946f76f: the material function loads its arguments in another order (same operands after them)
+    static const std::uint8_t m2[] = { 0x56, 0x53, 0x48, 0x83, 0xEC, 0x78, 0x48, 0x89, 0xD6, 0x48, 0x8D, 0x54, 0x24, 0x5F, 0x48,
+                                       0x89, 0xCB, 0x4C, 0x8B, 0x4E, 0x08, 0x48, 0x83, 0xE2, 0xE0 };
     std::uint32_t H = FindBytes(h, sizeof h), M = FindBytes(m, sizeof m);
+    if (!M) M = FindBytes(m2, sizeof m2);
     if (H) {
         g_tf.hCheck = DispAfter(H, 0x80, "\x49\x83\xB9", 3); g_tf.hStore = DispAfter(H, 0x80, "\x49\x8D\x89", 3);
         g_tf.hCall = DispAfter(H, 0x80, "\x41\xFF\x91", 3);
@@ -334,6 +393,38 @@ int LibPlayerPos(void* L) {
     L_.pushvector(L, (float)p[0], (float)p[1], (float)p[2]);
     return 1;
 }
+// loader.session() -> { online = in a multiplayer session, host = this game is the host (or single player),
+// player = this game's player number, 0 for the host }; loader.is_host() -> whose game changes the world
+int LibSession(void* L) {
+    L_.createtable(L, 0, 3);
+    L_.pushboolean(L, Online()); L_.setfield(L, -2, "online");
+    L_.pushboolean(L, IsHost()); L_.setfield(L, -2, "host");
+    L_.pushinteger(L, PlayerNo()); L_.setfield(L, -2, "player");
+    return 1;
+}
+int LibIsHost(void* L) { L_.pushboolean(L, IsHost()); return 1; }
+// loader.simulator(name) -> the player whose game simulates that machine (its driver, the host when nobody drives
+// it; 0 in single player), nil when there is no such machine. loader.simulated_here(name) -> that player is this game:
+// only there does the machine's step() run and only there may a script move it or write its joints
+int SimulatorOf(const char* want) {
+    int n = g_api && g_site ? ml::MachineCount(g_site) : 0;
+    char name[128];
+    for (int i = 0; i < n; i++) {
+        std::uintptr_t m = ml::Machine(g_site, i);
+        if (m && g_api->MachineName(m, name, sizeof name) && !strcmp(name, want)) return net::Simulator(g_site, (std::uint64_t)i);
+    }
+    return -2;
+}
+int LibSimulator(void* L) {
+    int who = SimulatorOf(L_.checklstring(L, 1, nullptr));
+    if (who < -1) L_.pushnil(L); else L_.pushinteger(L, who);
+    return 1;
+}
+int LibSimulatedHere(void* L) {
+    int who = SimulatorOf(L_.checklstring(L, 1, nullptr));
+    L_.pushboolean(L, who >= 0 && who == PlayerNo());
+    return 1;
+}
 int LibControlled(void* L) {
     char name[128];
     std::uintptr_t m = g_api && g_site ? g_api->Controlled(g_site) : 0;
@@ -384,6 +475,7 @@ void ApplyWeather() {
 // world.set_weather{ temperature, rain, snowfall, wetness, season } holds those (the rest stays the game's);
 // world.set_weather(nil) gives the weather back to the game
 int WorldSetWeather(void* L) {
+    if (GuestRefused("world.set_weather")) return 0;
     if (L_.type(L, 1) != 6) { g_wh = {}; Log("luau: world.set_weather: back to the game's weather"); return 0; }
     static const char* keys[4] = { "temperature", "rain", "snowfall", "wetness" };
     static const float lo[4] = { -60, 0, 0, 0 }, hi[4] = { 60, 500, 10, 1 };
@@ -412,6 +504,23 @@ struct SpawnReq { std::string item; bool station; int move = 0; float x = 0, z =
 std::vector<SpawnReq> g_spawns;
 CRITICAL_SECTION g_spawnCs; bool g_spawnCsInit = false;
 std::uintptr_t FindByName(const char* want);
+// world.move in a session: only the game that simulates a machine moves it (its state streams to the others; a move
+// on another game is undone by the next state). Told once a machine in the log.
+bool MovableHere(const char* want) {
+    if (!net::Online(g_site)) return true;
+    int n = g_api ? ml::MachineCount(g_site) : 0;
+    char name[128];
+    for (int i = 0; i < n; i++) {
+        std::uintptr_t m = ml::Machine(g_site, i);
+        if (!m || !g_api->MachineName(m, name, sizeof name) || strcmp(name, want)) continue;
+        if (net::SimulatedHere(g_site, (std::uint64_t)i)) return true;
+        static std::vector<std::string> told;
+        bool seen = false; for (auto& t : told) if (t == want) seen = true;
+        if (!seen) { told.push_back(want); Log("luau: world.move(%s): player %d's game simulates it, so only that game moves it", want, net::Simulator(g_site, (std::uint64_t)i)); }
+        return false;
+    }
+    return true;                                         // no such machine: world.move says so itself
+}
 
 // world.money() -> this player's game's balance; world.add_money(amount) adds (negative takes), returns the new one
 int WorldMoney(void* L) {
@@ -421,6 +530,7 @@ int WorldMoney(void* L) {
 }
 int WorldAddMoney(void* L) {
     double add = L_.checknumber(L, 1), v = 0;
+    if (GuestRefused("world.add_money")) { L_.pushnil(L); return 1; }
     if (!std::isfinite(add) || !g_sf.money || !ReadSite(g_sf.money, &v, 8)) { L_.pushnil(L); return 1; }
     v += add;
     __try { *(double*)(g_site + g_sf.money) = v; } __except (EXCEPTION_EXECUTE_HANDLER) { L_.pushnil(L); return 1; }
@@ -430,6 +540,7 @@ int WorldAddMoney(void* L) {
 // world.move(name, x, z [, yaw degrees]): a machine put down there in the next frame, the game's own put-down
 int WorldMove(void* L) {
     const char* name = L_.checklstring(L, 1, nullptr);
+    if (!MovableHere(name)) { L_.pushboolean(L, 0); return 1; }
     SpawnReq r{ name, false, 1, (float)L_.checknumber(L, 2), (float)L_.checknumber(L, 3), L_.type(L, 4) == 3 ? (float)L_.checknumber(L, 4) : 0.0f };
     if (!g_spawnCsInit) { InitializeCriticalSection(&g_spawnCs); g_spawnCsInit = true; }
     EnterCriticalSection(&g_spawnCs);
@@ -443,6 +554,7 @@ extern std::uint32_t g_claimFn, g_doneRecs;
 int JobIndex(const char* want);
 int WorldCompleteJob(void* L) {
     const char* name = L_.checklstring(L, 1, nullptr);
+    if (GuestRefused("world.complete_job")) { L_.pushboolean(L, 0); return 1; }
     if (!g_spawnCsInit) { InitializeCriticalSection(&g_spawnCs); g_spawnCsInit = true; }
     EnterCriticalSection(&g_spawnCs);
     bool ok = g_claimFn && g_spawns.size() < 8 && JobIndex(name) >= 0;
@@ -455,6 +567,7 @@ int WorldCompleteJob(void* L) {
 std::uint32_t g_removeFn = 0;
 int WorldRemove(void* L) {
     const char* name = L_.checklstring(L, 1, nullptr);
+    if (GuestRefused("world.remove")) { L_.pushboolean(L, 0); return 1; }
     if (!g_spawnCsInit) { InitializeCriticalSection(&g_spawnCs); g_spawnCsInit = true; }
     EnterCriticalSection(&g_spawnCs);
     bool ok = g_removeFn && g_spawns.size() < 8 && FindByName(name);
@@ -507,7 +620,7 @@ int WorldMachines(void* L) {
 // site+g_jobs.state (0xA0 each: done byte +0, progress float +4). Found from the mission's own log lines.
 struct JobFields { std::uint32_t tasks = 0, state = 0; } g_jobs;
 static bool NearAdd1E0(std::uint32_t i) {
-    for (std::uint32_t k = i - 20; k < i; k++) if (!memcmp(g_ib + k, "HЮ  ", 6)) return true;
+    for (std::uint32_t k = i - 20; k < i; k++) if (!memcmp(g_ib + k, "\x48\x05\xE0\x01\x00\x00", 6)) return true;
     return false;
 }
 void FindJobs() {
@@ -879,15 +992,18 @@ double EditNow(double x, double z, double radius, double amount, Shape shape, in
 // terrain.dig(x, z, radius, depth) / terrain.fill(x, z, radius, height [, material id]) /
 // terrain.flatten(x, z, radius, ground height): cubic metres moved (dig: removed, as a positive number)
 int TerrainDig(void* L) {
+    if (GuestRefused("terrain.dig")) { L_.pushnumber(L, 0); return 1; }
     double v = EditGround(L_.checknumber(L, 1), L_.checknumber(L, 2), L_.checknumber(L, 3), L_.checknumber(L, 4), Shape::Dig, -1);
     L_.pushnumber(L, -v); return 1;
 }
 int TerrainFill(void* L) {
+    if (GuestRefused("terrain.fill")) { L_.pushnumber(L, 0); return 1; }
     int mat = L_.type(L, 5) == 3 ? (int)L_.checknumber(L, 5) : -1;
     L_.pushnumber(L, EditGround(L_.checknumber(L, 1), L_.checknumber(L, 2), L_.checknumber(L, 3), L_.checknumber(L, 4), Shape::Fill, mat));
     return 1;
 }
 int TerrainFlatten(void* L) {
+    if (GuestRefused("terrain.flatten")) { L_.pushnumber(L, 0); return 1; }
     L_.pushnumber(L, EditGround(L_.checknumber(L, 1), L_.checknumber(L, 2), L_.checknumber(L, 3), L_.checknumber(L, 4), Shape::Flatten, -1));
     return 1;
 }
@@ -938,6 +1054,10 @@ void Install(void* L) {
     SetFn(L, "loader", "key_pressed", &LoaderKeyPressed);
     SetFn(L, "loader", "show", &LoaderShow);
     SetFn(L, "loader", "marker", &LoaderMarker);
+    SetFn(L, "loader", "session", &LibSession);
+    SetFn(L, "loader", "is_host", &LibIsHost);
+    SetFn(L, "loader", "simulator", &LibSimulator);
+    SetFn(L, "loader", "simulated_here", &LibSimulatedHere);
     for (auto& f : g_fns) if (f.lib == "loader") SetFn(L, "loader", f.name.c_str(), f.fn);
     L_.setfield(L, ML_LUA_GLOBALSINDEX, "loader");
     L_.createtable(L, 0, 8);
@@ -998,7 +1118,8 @@ int ApiLuauFunction(const char* mod, const char* lib, const char* name, int (*fn
     if (!lib || !*lib || !name || !*name || !fn) { Log("%s: LuauFunction: no lib, name or function", m); return 0; }
     if (Reserved(lib)) { Log("%s: LuauFunction %s.%s: %s is the game's own", m, lib, name, lib); return 0; }
     if (!strcmp(lib, "loader")) {
-        static const char* own[] = { "log", "toast", "player_pos", "controlled", "version", "game_id", "game_version", nullptr };
+        static const char* own[] = { "log", "toast", "player_pos", "controlled", "version", "game_id", "game_version",
+                                     "spawn", "key_held", "key_pressed", "show", "marker", "session", "is_host", "simulator", "simulated_here", nullptr };
         for (int i = 0; own[i]; i++) if (!strcmp(name, own[i])) { Log("%s: LuauFunction loader.%s: the loader's own", m, name); return 0; }
     }
     if (!strcmp(lib, "world")) {
@@ -1016,6 +1137,35 @@ int ApiLuauFunction(const char* mod, const char* lib, const char* name, int (*fn
 
 const MLLuau* Api() { return g_ready ? &g_lua : nullptr; }
 int LuauFunction(const char* mod, const char* lib, const char* name, int (*fn)(void*)) { return ApiLuauFunction(mod, lib, name, fn); }
+int Session(int* player) { int p = PlayerNo(); if (player) *player = p; return Online() ? 1 : 0; }
+}  // namespace luau
+
+namespace net {
+using luau::g_ss;
+static bool At(std::uintptr_t a, void* out, std::size_t n) {
+    if (!a) return false;
+    __try { memcpy(out, (const void*)a, n); return true; } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
+bool Found() { return g_ss.online != 0; }
+bool Online(std::uintptr_t s) { std::uint8_t b = 0; return s && g_ss.online && At(s + g_ss.online, &b, 1) && b; }
+int Player(std::uintptr_t s) { std::int32_t p = 0; return Online(s) && At(s + g_ss.player, &p, 4) ? p : 0; }
+bool IsHost(std::uintptr_t s) { return !Online(s) || Player(s) == 0; }
+int Simulator(std::uintptr_t s, std::uint64_t i) {
+    if (!Online(s)) return 0;
+    std::uintptr_t v[2] = {}; std::int32_t who = -1;
+    if (!g_ss.owners || !At(s + g_ss.owners, v, sizeof v) || v[1] < v[0] || i >= (v[1] - v[0]) / 4) return -1;
+    return At(v[0] + i * 4, &who, 4) ? who : -1;
+}
+bool SimulatedHere(std::uintptr_t s, std::uint64_t i) { return !Online(s) || Simulator(s, i) == Player(s); }
+int SimulatorOfMachine(std::uintptr_t s, std::uintptr_t m) {
+    for (int i = 0, n = s && m ? ml::MachineCount(s) : 0; i < n; i++)
+        if (ml::Machine(s, i) == m) return Simulator(s, (std::uint64_t)i);
+    return -2;
+}
+std::uint32_t SpawnBesideRva() { return g_ss.spawnBeside; }
+}  // namespace net
+
+namespace luau {
 void SetSite(std::uintptr_t site) {
     if (site != g_site) { g_wh = {}; g_held.clear(); g_siteAt = GetTickCount64(); if (site) Log("luau: site %p", (void*)site); }
     g_site = site; ApplyWeather(); if (site) ApplyHeldEdits();
@@ -1205,6 +1355,7 @@ bool Init(std::uint8_t* game, void (*log)(const char*, ...), const MLApi* api) {
         if (!*p) { Log("luau: one of the C API functions was not found (slot %d): no Luau for mods", (int)(p - (void**)&g_lua)); return false; }
     g_ready = true;
     FindSiteFields();
+    FindSession();
     FindTerrain();
     FindTerrainEdit();
     FindJobs();
@@ -1212,7 +1363,7 @@ bool Init(std::uint8_t* game, void (*log)(const char*, ...), const MLApi* api) {
         if (l && FuncOf(l, &b, &e)) {
             g_claimFn = b;
             for (std::uint32_t i = b; i + 20 < e; i++)
-                if (g_ib[i] == 0x48 && g_ib[i + 1] == 0x2B && g_ib[i + 2] == 0x81 && !memcmp(g_ib + i + 9, "мллллллл", 8)) {
+                if (g_ib[i] == 0x48 && g_ib[i + 1] == 0x2B && g_ib[i + 2] == 0x81 && !memcmp(g_ib + i + 9, "\xCD\xCC\xCC\xCC\xCC\xCC\xCC\xCC", 8)) {
                     memcpy(&g_doneRecs, g_ib + i + 3, 4); break;
                 }
         }

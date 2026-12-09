@@ -47,7 +47,10 @@ Rules for every step:
 - [x] `world.remove`: the game's own machine removal (2.3.0).
 - [ ] Props: on hold. Play stands a site's props only when the site is built; adding one live means the editor's
   rebuild or the game's draw lists, both deep. Later.
-- [ ] `loader.is_host()`, so scripts know whose game changes the world.
+- [x] `loader.is_host()` and `loader.session()`, so scripts know whose game changes the world; the world-changing
+  calls do nothing on a guest's game; `MLApi.Session` for code mods (2.3.1).
+- [ ] Messages between the players' scripts (a mod's own data sent to the host and back). Needs the game's network
+  layer; later.
 - [x] `loader.marker`: labels pinned to world points, from the game's own camera (2.3.0).
 - [x] `terrain.dig` / `fill` / `flatten` through the game's own ground edits (2.3.0).
 - [ ] A straight ridge was left across a dug pit along old tread marks: check the game's rut layer.

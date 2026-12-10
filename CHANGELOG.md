@@ -1,6 +1,8 @@
 # Changelog
 
-## 2.4.0 (in progress, not released)
+## 2.4.0
+
+- The inspector is off by default (it took F6, which other mods use). Turn it on with `inspector key = <key>` in mod_loader.ini.
 
 - Hot reload for code mods: `hot reload = true` in `mod_configs\mod_loader.ini` loads each DLL from a copy and
   swaps in a rebuilt DLL while the game runs (optional `MLUnload` export). See HOT_RELOAD.md.

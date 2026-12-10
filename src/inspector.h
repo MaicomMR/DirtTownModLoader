@@ -1,4 +1,4 @@
-// The inspector, F6: the site's machines and their memory, live (inspector.cpp, docs/INSPECTOR.md).
+// The inspector (key in mod_loader.ini, off by default): the site's machines and their memory, live (inspector.cpp, docs/INSPECTOR.md).
 #pragma once
 #include <cstdint>
 namespace inspector {

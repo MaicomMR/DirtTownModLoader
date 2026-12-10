@@ -19,7 +19,7 @@ Rules for every step:
 - [x] The `loader` table in every mod script: version, game id, log, toast, player position, driven machine.
 - [x] `MLApi.luau` + `LuauFunction` (API v4): code mods add Luau functions.
 - [x] Tested in game (6567e33bb70c, 2026-12-08).
-- [x] An in-game inspector (F6, [INSPECTOR.md](INSPECTOR.md)) (a loader window): browse the site, machines and their values live. It is also the tool
+- [x] An in-game inspector (key set in mod_loader.ini, [INSPECTOR.md](INSPECTOR.md)) (a loader window): browse the site, machines and their values live. It is also the tool
       used to work out each system below.
 - [ ] Move the loader's older hooks (events, spawner) to found-by-pattern addresses, so a game update breaks less.
 

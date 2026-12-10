@@ -2,6 +2,7 @@
 
 ## 2.4.0
 
+- Luau: `loader.gauge` (bars on screen), `world.events` (machines added and removed, boarding, entering a site) and the `store` table (values kept between game starts, `mods\.data`). See LUAU.md.
 - The inspector is off by default (it took F6, which other mods use). Turn it on with `inspector key = <key>` in mod_loader.ini.
 
 - Hot reload for code mods: `hot reload = true` in `mod_configs\mod_loader.ini` loads each DLL from a copy and

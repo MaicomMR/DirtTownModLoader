@@ -21,6 +21,9 @@
 #include <cmath>
 #include <string>
 #include <mutex>
+#include <iterator>
+#include <algorithm>
+#include <map>
 #include <vector>
 #include <vector>
 
@@ -1027,6 +1030,221 @@ int TerrainMaterial(void* L) {
     return 2;
 }
 
+// ---- 2.4.0: loader.gauge, the store table, world.events
+
+// loader.gauge(id, label, value, min, max [, seconds]): a bar on screen (right side, the paper look), kept for
+// `seconds` (1 by default, so a script that sets it every tick keeps it up); loader.gauge(id, nil) takes it off
+struct GaugeLine { std::string id, label; double v, lo, hi; ULONGLONG until; };
+std::vector<GaugeLine> g_gauges;
+int LoaderGauge(void* L) {
+    const char* id = L_.checklstring(L, 1, nullptr);
+    bool off = L_.type(L, 2) == 0;
+    GaugeLine g{ id, "", 0, 0, 1, 0 };
+    if (!off) {
+        g.label = std::string(L_.tolstring(L, 2, nullptr)).substr(0, 60);
+        g.v = L_.checknumber(L, 3);
+        g.lo = L_.type(L, 4) == 3 ? L_.checknumber(L, 4) : 0;
+        g.hi = L_.type(L, 5) == 3 ? L_.checknumber(L, 5) : 1;
+        double secs = L_.type(L, 6) == 3 ? L_.checknumber(L, 6) : 1.0;
+        if (secs < 0.05) secs = 0.05; if (secs > 600) secs = 600;
+        g.until = GetTickCount64() + (ULONGLONG)(secs * 1000);
+    }
+    AcquireSRWLockExclusive(&g_showLock);
+    auto it = g_gauges.begin();
+    while (it != g_gauges.end() && it->id != id) ++it;
+    if (off) { if (it != g_gauges.end()) g_gauges.erase(it); }
+    else if (it != g_gauges.end()) *it = g;
+    else if (g_gauges.size() < 12) g_gauges.push_back(g);
+    ReleaseSRWLockExclusive(&g_showLock);
+    return 0;
+}
+
+// store.get(mod, key) / store.set(mod, key, value) / store.keys(mod) / store.clear(mod): values a mod keeps
+// between game starts (text, numbers, true/false), in mods\.data\<mod>.txt, one "key=type:value" a line.
+// Written at most once a second, and when the game leaves a site.
+struct StoreVal { char t; std::string s; double n; };
+struct StoreMod { std::map<std::string, StoreVal> v; bool loaded = false, dirty = false; };
+std::map<std::string, StoreMod> g_store;
+std::mutex g_storeLock;
+ULONGLONG g_storeAt = 0;
+std::string StorePath(const std::string& mod) {
+    wchar_t w[MAX_PATH]; GetModuleFileNameW(nullptr, w, MAX_PATH);
+    std::wstring p(w); p = p.substr(0, p.find_last_of(L"\\/") + 1) + L"mods\\.data";
+    CreateDirectoryW(p.c_str(), nullptr);
+    std::string a(p.begin(), p.end());
+    return a + "\\" + mod + ".txt";
+}
+bool StoreName(const char* m) {
+    if (!m || !*m || strlen(m) > 64) return false;
+    for (const char* c = m; *c; c++) if (!isalnum((unsigned char)*c) && *c != '_' && *c != '-') return false;
+    return true;
+}
+StoreMod& StoreGet(const std::string& mod) {
+    StoreMod& s = g_store[mod];
+    if (s.loaded) return s;
+    s.loaded = true;
+    FILE* f = fopen(StorePath(mod).c_str(), "rb");
+    if (!f) return s;
+    char line[4200];
+    while (fgets(line, sizeof line, f)) {
+        size_t n = strlen(line); while (n && (line[n - 1] == '\n' || line[n - 1] == '\r')) line[--n] = 0;
+        char* eq = strchr(line, '='); if (!eq || eq[1] == 0 || eq[2] != ':') continue;
+        *eq = 0; StoreVal v{ eq[1], "", 0 };
+        const char* val = eq + 3;
+        if (v.t == 'n') v.n = atof(val); else if (v.t == 'b') v.n = val[0] == '1'; else if (v.t == 's') {
+            for (const char* c = val; *c; c++) {             // \n and \\ kept escaped in the file
+                if (*c == '\\' && c[1] == 'n') { v.s += '\n'; c++; } else if (*c == '\\' && c[1] == '\\') { v.s += '\\'; c++; } else v.s += *c;
+            }
+        } else continue;
+        s.v[line] = v;
+    }
+    fclose(f);
+    return s;
+}
+void StoreFlush(bool now) {
+    std::lock_guard<std::mutex> lk(g_storeLock);
+    ULONGLONG t = GetTickCount64();
+    if (!now && t - g_storeAt < 1000) return;
+    g_storeAt = t;
+    for (auto& [mod, s] : g_store) {
+        if (!s.dirty) continue;
+        s.dirty = false;
+        std::string p = StorePath(mod), tmp = p + ".tmp";
+        FILE* f = fopen(tmp.c_str(), "wb");
+        if (!f) { Log("store: %s: could not write %s", mod.c_str(), p.c_str()); continue; }
+        for (auto& [k, v] : s.v) {
+            if (v.t == 'n') fprintf(f, "%s=n:%.17g\n", k.c_str(), v.n);
+            else if (v.t == 'b') fprintf(f, "%s=b:%d\n", k.c_str(), v.n != 0);
+            else {
+                std::string e; for (char c : v.s) { if (c == '\n') e += "\\n"; else if (c == '\\') e += "\\\\"; else if (c != '\r') e += c; }
+                fprintf(f, "%s=s:%s\n", k.c_str(), e.c_str());
+            }
+        }
+        fclose(f);
+        MoveFileExA(tmp.c_str(), p.c_str(), MOVEFILE_REPLACE_EXISTING);
+    }
+}
+struct StoreAtExit { ~StoreAtExit() { __try { StoreFlush(true); } __except (EXCEPTION_EXECUTE_HANDLER) {} } } g_storeAtExit;
+const char* StoreMod_(void* L) {
+    const char* m = L_.checklstring(L, 1, nullptr);
+    if (!StoreName(m)) L_.error(L, "store: the mod name is letters, digits, _ and - (64 at most)");
+    return m;
+}
+int StoreGetL(void* L) {
+    const char* m = StoreMod_(L); const char* k = L_.checklstring(L, 2, nullptr);
+    std::lock_guard<std::mutex> lk(g_storeLock);
+    auto& s = StoreGet(m); auto it = s.v.find(k);
+    if (it == s.v.end()) { L_.pushnil(L); return 1; }
+    if (it->second.t == 'n') L_.pushnumber(L, it->second.n);
+    else if (it->second.t == 'b') L_.pushboolean(L, it->second.n != 0);
+    else L_.pushlstring(L, it->second.s.data(), it->second.s.size());
+    return 1;
+}
+int StoreSetL(void* L) {
+    const char* m = StoreMod_(L); size_t kl = 0; const char* k = L_.checklstring(L, 2, &kl);
+    if (!kl || kl > 128 || strpbrk(k, "=\r\n")) L_.error(L, "store.set: a key is 1 to 128 characters without = or line breaks");
+    int t = L_.type(L, 3);
+    StoreVal v{ 0, "", 0 };
+    if (t == 3) { v.t = 'n'; v.n = L_.checknumber(L, 3); }
+    else if (t == 1) { v.t = 'b'; v.n = L_.toboolean(L, 3); }
+    else if (t == 5) { size_t n = 0; const char* s = L_.checklstring(L, 3, &n); if (n > 4000) L_.error(L, "store.set: text is 4000 characters at most"); v.t = 's'; v.s.assign(s, n); }
+    else if (t != 0) L_.error(L, "store.set: a value is text, a number, true/false or nil");
+    std::lock_guard<std::mutex> lk(g_storeLock);
+    auto& s = StoreGet(m);
+    if (!v.t) s.v.erase(k);
+    else { if (s.v.size() >= 1000 && !s.v.count(k)) L_.error(L, "store.set: 1000 keys a mod at most"); s.v[k] = v; }
+    s.dirty = true;
+    return 0;
+}
+int StoreKeysL(void* L) {
+    const char* m = StoreMod_(L);
+    std::lock_guard<std::mutex> lk(g_storeLock);
+    auto& s = StoreGet(m);
+    L_.createtable(L, (int)s.v.size(), 0);
+    int i = 0;
+    for (auto& kv : s.v) { L_.pushinteger(L, ++i); L_.pushstring(L, kv.first.c_str()); L_.rawset(L, -3); }
+    return 1;
+}
+int StoreClearL(void* L) {
+    const char* m = StoreMod_(L);
+    std::lock_guard<std::mutex> lk(g_storeLock);
+    auto& s = StoreGet(m); s.v.clear(); s.dirty = true;
+    return 0;
+}
+
+// world.events([since]) -> list, cursor: what happened on the site since `since` (a cursor an earlier call gave;
+// nothing: only the cursor, to start from now). Each event: { n = number, kind = "added" | "removed" |
+// "boarded" | "left" | "site", name = machine name (site: "entered" / "left") , tick = site tick }.
+// The loader looks once a tick; the last 256 events are kept.
+struct Ev { std::int64_t n; const char* kind; std::string name; std::int32_t tick; };
+std::vector<Ev> g_events;
+std::int64_t g_evN = 0;
+SRWLOCK g_evLock = SRWLOCK_INIT;
+std::vector<std::string> g_evMachines;
+std::string g_evInside;
+void EvAdd(const char* kind, const std::string& name, std::int32_t tick) {
+    AcquireSRWLockExclusive(&g_evLock);
+    g_events.push_back({ ++g_evN, kind, name, tick });
+    if (g_events.size() > 256) g_events.erase(g_events.begin(), g_events.begin() + (g_events.size() - 256));
+    ReleaseSRWLockExclusive(&g_evLock);
+}
+void EvPoll(std::uintptr_t site, bool newSite) {
+    std::int32_t tick = 0; ReadSite(g_sf.tick, &tick, 4);
+    if (newSite) {
+        g_evMachines.clear(); g_evInside.clear();
+        static bool inSite = false;                          // the site object can change once while loading
+        if (inSite != (site != 0)) EvAdd("site", site ? "entered" : "left", tick);
+        inSite = site != 0;
+        if (!site) return;
+    }
+    if (!site || !g_api) return;
+    std::vector<std::string> now;
+    char nm[128];
+    for (int i = 0, n = ml::MachineCount(site); i < n; i++) {
+        std::uintptr_t m = ml::Machine(site, i);
+        if (m && g_api->MachineName(m, nm, sizeof nm)) now.push_back(nm);
+    }
+    std::sort(now.begin(), now.end());
+    if (!newSite) {
+        std::vector<std::string> a, r;
+        std::set_difference(now.begin(), now.end(), g_evMachines.begin(), g_evMachines.end(), std::back_inserter(a));
+        std::set_difference(g_evMachines.begin(), g_evMachines.end(), now.begin(), now.end(), std::back_inserter(r));
+        for (auto& x : a) EvAdd("added", x, tick);
+        for (auto& x : r) EvAdd("removed", x, tick);
+    }
+    g_evMachines.swap(now);
+    std::uintptr_t c = g_api->Controlled(site);
+    std::string in = c && g_api->MachineName(c, nm, sizeof nm) ? nm : "";
+    if (!strncmp(in.c_str(), "walker", 6)) in.clear();      // on foot: the player's own walker is not a machine
+    if (in != g_evInside) {
+        if (!g_evInside.empty()) EvAdd("left", g_evInside, tick);
+        if (!in.empty()) EvAdd("boarded", in, tick);
+        g_evInside = in;
+    }
+}
+int WorldEvents(void* L) {
+    bool from = L_.type(L, 1) == 3;
+    std::int64_t since = from ? (std::int64_t)L_.checknumber(L, 1) : 0;
+    AcquireSRWLockShared(&g_evLock);
+    std::int64_t cur = g_evN;
+    std::vector<Ev> out;
+    if (from) for (auto& e : g_events) if (e.n > since) out.push_back(e);
+    ReleaseSRWLockShared(&g_evLock);
+    L_.createtable(L, (int)out.size(), 0);
+    int i = 0;
+    for (auto& e : out) {
+        L_.pushinteger(L, ++i);
+        L_.createtable(L, 0, 4);
+        L_.pushnumber(L, (double)e.n); L_.setfield(L, -2, "n");
+        L_.pushstring(L, e.kind); L_.setfield(L, -2, "kind");
+        L_.pushstring(L, e.name.c_str()); L_.setfield(L, -2, "name");
+        L_.pushinteger(L, e.tick); L_.setfield(L, -2, "tick");
+        L_.rawset(L, -3);
+    }
+    L_.pushnumber(L, (double)cur);
+    return 2;
+}
+
 void SetFn(void* L, const char* lib, const char* name, int (*fn)(void*)) {
     L_.pushcclosurek(L, fn, name, 0, nullptr);
     L_.setfield(L, -2, name);
@@ -1063,6 +1281,7 @@ void Install(void* L) {
     SetFn(L, "loader", "is_host", &LibIsHost);
     SetFn(L, "loader", "simulator", &LibSimulator);
     SetFn(L, "loader", "simulated_here", &LibSimulatedHere);
+    SetFn(L, "loader", "gauge", &LoaderGauge);
     for (auto& f : fns) if (f.lib == "loader") SetFn(L, "loader", f.name.c_str(), f.fn);
     L_.setfield(L, ML_LUA_GLOBALSINDEX, "loader");
     L_.createtable(L, 0, 8);
@@ -1080,6 +1299,7 @@ void Install(void* L) {
     SetFn(L, "world", "remove", &WorldRemove);
     SetFn(L, "world", "jobs", &WorldJobs);
     SetFn(L, "world", "complete_job", &WorldCompleteJob);
+    SetFn(L, "world", "events", &WorldEvents);
     L_.setfield(L, ML_LUA_GLOBALSINDEX, "world");
     L_.createtable(L, 0, 4);
     SetFn(L, "terrain", "height", &TerrainHeight);
@@ -1089,10 +1309,16 @@ void Install(void* L) {
     SetFn(L, "terrain", "flatten", &TerrainFlatten);
     for (auto& f : fns) if (f.lib == "terrain") SetFn(L, "terrain", f.name.c_str(), f.fn);
     L_.setfield(L, ML_LUA_GLOBALSINDEX, "terrain");
+    L_.createtable(L, 0, 4);
+    SetFn(L, "store", "get", &StoreGetL);
+    SetFn(L, "store", "set", &StoreSetL);
+    SetFn(L, "store", "keys", &StoreKeysL);
+    SetFn(L, "store", "clear", &StoreClearL);
+    L_.setfield(L, ML_LUA_GLOBALSINDEX, "store");
     // code mods' own tables
     std::vector<std::string> done;
     for (auto& f : fns) {
-        if (f.lib == "loader" || f.lib == "world" || f.lib == "terrain") continue;
+        if (f.lib == "loader" || f.lib == "world" || f.lib == "terrain" || f.lib == "store") continue;
         bool seen = false;
         for (auto& d : done) if (d == f.lib) seen = true;
         if (seen) continue;
@@ -1121,14 +1347,14 @@ void OnSandbox(void* L) {
 int ApiLuauFunction(const char* mod, const char* lib, const char* name, int (*fn)(void*)) {
     const char* m = mod ? mod : "?";
     if (!lib || !*lib || !name || !*name || !fn) { Log("%s: LuauFunction: no lib, name or function", m); return 0; }
-    if (Reserved(lib)) { Log("%s: LuauFunction %s.%s: %s is the game's own", m, lib, name, lib); return 0; }
+    if (Reserved(lib) || !strcmp(lib, "store")) { Log("%s: LuauFunction %s.%s: %s is the game's own", m, lib, name, lib); return 0; }
     if (!strcmp(lib, "loader")) {
         static const char* own[] = { "log", "toast", "player_pos", "controlled", "version", "game_id", "game_version",
-                                     "spawn", "key_held", "key_pressed", "show", "marker", "session", "is_host", "simulator", "simulated_here", nullptr };
+                                     "spawn", "key_held", "key_pressed", "show", "marker", "session", "is_host", "simulator", "simulated_here", "gauge", nullptr };
         for (int i = 0; own[i]; i++) if (!strcmp(name, own[i])) { Log("%s: LuauFunction loader.%s: the loader's own", m, name); return 0; }
     }
     if (!strcmp(lib, "world")) {
-        static const char* own[] = { "tick", "weather", "machines", "find", "nearest", nullptr };
+        static const char* own[] = { "tick", "weather", "machines", "find", "nearest", "info", "set_weather", "move", "money", "add_money", "remove", "jobs", "complete_job", "events", nullptr };
         for (int i = 0; own[i]; i++) if (!strcmp(name, own[i])) { Log("%s: LuauFunction world.%s: the loader's own", m, name); return 0; }
     }
     std::lock_guard<std::mutex> lk(g_fnLock);
@@ -1183,8 +1409,11 @@ std::uint32_t SpawnBesideRva() { return g_ss.spawnBeside; }
 
 namespace luau {
 void SetSite(std::uintptr_t site) {
-    if (site != g_site) { g_wh = {}; g_held.clear(); g_siteAt = GetTickCount64(); if (site) Log("luau: site %p", (void*)site); }
-    g_site = site; ApplyWeather(); if (site) ApplyHeldEdits();
+    bool changed = site != g_site;
+    if (changed) { g_wh = {}; g_held.clear(); g_siteAt = GetTickCount64(); if (site) Log("luau: site %p", (void*)site); }
+    g_site = site;
+    __try { EvPoll(site, changed); } __except (EXCEPTION_EXECUTE_HANDLER) {}
+    StoreFlush(changed); ApplyWeather(); if (site) ApplyHeldEdits();
 }
 int Shows(char (*out)[208], int max) {
     ULONGLONG now = GetTickCount64(); int n = 0;
@@ -1197,6 +1426,24 @@ int Shows(char (*out)[208], int max) {
     ReleaseSRWLockExclusive(&g_showLock);
     return n;
 }
+int Gauges(GaugeOut* out, int max) {
+    ULONGLONG now = GetTickCount64(); int n = 0;
+    AcquireSRWLockExclusive(&g_showLock);
+    for (auto it = g_gauges.begin(); it != g_gauges.end();) {
+        if (it->until <= now) { it = g_gauges.erase(it); continue; }
+        if (n < max) {
+            double span = it->hi - it->lo, f = span != 0 ? (it->v - it->lo) / span : 0;
+            out[n].frac = (float)(f < 0 ? 0 : f > 1 ? 1 : f);
+            snprintf(out[n].label, sizeof out[n].label, "%s", it->label.c_str());
+            snprintf(out[n].value, sizeof out[n].value, fabs(it->v) < 1e7 && it->v == floor(it->v) ? "%.0f" : "%.6g", it->v);
+            n++;
+        }
+        ++it;
+    }
+    ReleaseSRWLockExclusive(&g_showLock);
+    return n;
+}
+void Flush() { StoreFlush(true); }
 int Markers(MarkerOut* out, int max, float w, float h) {
     ULONGLONG now = GetTickCount64(); int n = 0;
     AcquireSRWLockExclusive(&g_showLock);

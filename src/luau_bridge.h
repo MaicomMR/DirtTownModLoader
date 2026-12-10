@@ -15,7 +15,10 @@ int Forget(void* module);
 int Session(int* player);                                // MLApi.Session: 1 in a multiplayer session, *player 0 = host
 int Shows(char (*out)[208], int max);                 // scripts' loader.show lines now up
 struct MarkerOut { float x, y, dist; char text[96]; };
-int Markers(MarkerOut* out, int max, float w, float h);   // loader.marker labels on screen, from the frame
+int Markers(MarkerOut* out, int max, float w, float h);
+struct GaugeOut { float frac; char label[64]; char value[24]; };
+int Gauges(GaugeOut* out, int max);                     // loader.gauge bars now up
+void Flush();                                           // write the store's changed files now (game exit)   // loader.marker labels on screen, from the frame
 int CompleteNow(std::uintptr_t site, const char* name);   // world.complete_job, from the frame
 int RemoveNow(std::uintptr_t site, const char* name);   // world.remove, from the frame
 bool TakeSpawn(char* item, int n, bool* station, float* move);   // move[4]: a world.move when move[0] != 0   // a script's loader.spawn, for the spawner

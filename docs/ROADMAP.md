@@ -38,7 +38,7 @@ Rules for every step:
 - [x] `terrain`: ground height and material at a point (2.3.0).
 - [ ] `terrain`: dirt and snow depth at a point.
 - [ ] `player`: position, on foot or seated, camera.
-- [ ] `economy`: money, jobs and their progress.
+- [x] `economy`: money, jobs and their progress (`world.money`, `world.jobs`, 2.3.0).
 
 ## Stage 3: changing the world
 
@@ -63,7 +63,10 @@ Rules for every step:
 - [x] `world.complete_job(name)` (2.3.0).
 - [ ] Adding tasks to a site's job.
 - [x] `loader.show`: text lines on screen (2.3.0).
-- [ ] Markers in the world, windows, camera control.
+- [x] Markers in the world (`loader.marker`, 2.3.0) and gauges (`loader.gauge`, 2.4.0).
+- [x] Mod save data (`store`, 2.4.0) and site events (`world.events`, 2.4.0).
+- [ ] Windows, camera control (zoom limits).
+- [ ] Driving a machine nobody sits in from a script.
 - [x] `loader.key_held` / `loader.key_pressed`: a mod's own keys, through `mod_configs` (2.3.0).
 
 ## Machines for mods

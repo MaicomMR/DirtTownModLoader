@@ -897,7 +897,9 @@ void FrameImpl(std::uintptr_t site) {
     ImGuiContext* ctx0 = *(ImGuiContext**)(g_ib + kGImGui);
     static luau::MarkerOut marks[32];
     int nmarks = ctx0 ? luau::Markers(marks, 32, ctx0->IO.DisplaySize.x, ctx0->IO.DisplaySize.y) : 0;
-    if (!g_spawnerOpen && !toast && !ncards && !water && !mods && !insp && !nshows && !nmarks) return;
+    static luau::GaugeOut gauges[12];
+    int ngauges = luau::Gauges(gauges, 12);               // scripts' loader.gauge bars
+    if (!g_spawnerOpen && !toast && !ncards && !water && !mods && !insp && !nshows && !nmarks && !ngauges) return;
     ImGuiContext* ctx = *(ImGuiContext**)(g_ib + kGImGui);
     if (!ctx || !ctx->WithinFrameScope) return;
     ImGui::SetCurrentContext(ctx);
@@ -940,6 +942,22 @@ void FrameImpl(std::uintptr_t site) {
         ImVec2 a(Px(24), ImGui::GetIO().DisplaySize.y * 0.32f), b(a.x + w + pad * 2, a.y + lh * nshows + pad * 2);
         Paper(dl, a, b);
         for (int i = 0; i < nshows; i++) dl->AddText(ImVec2(a.x + pad, a.y + pad + lh * i), kInk, shows[i]);
+    }
+    if (ngauges) {                                         // scripts' gauges: a slip on the right, label, bar, value
+        ImDrawList* dl = ImGui::GetForegroundDrawList();
+        Font f(fMono ? fMono : ImGui::GetFont(), kCaps * 1.05f);
+        float lh = ImGui::GetTextLineHeight(), pad = Px(8), bw = Px(140), lw = 0, vw = 0;
+        for (int i = 0; i < ngauges; i++) { lw = std::max(lw, ImGui::CalcTextSize(gauges[i].label).x); vw = std::max(vw, ImGui::CalcTextSize(gauges[i].value).x); }
+        float W = lw + bw + vw + pad * 4, X = ImGui::GetIO().DisplaySize.x - W - Px(24), Y = ImGui::GetIO().DisplaySize.y * 0.32f;
+        ImVec2 a(X, Y), b(X + W, Y + (lh + Px(4)) * ngauges + pad * 2 - Px(4));
+        Paper(dl, a, b);
+        for (int i = 0; i < ngauges; i++) {
+            float y = a.y + pad + (lh + Px(4)) * i, bx = a.x + pad * 2 + lw;
+            dl->AddText(ImVec2(a.x + pad, y), kInk, gauges[i].label);
+            dl->AddRect(ImVec2(bx, y + Px(2)), ImVec2(bx + bw, y + lh - Px(2)), kInk, 0, 0, Px(1.2f));
+            dl->AddRectFilled(ImVec2(bx + Px(2), y + Px(4)), ImVec2(bx + Px(2) + (bw - Px(4)) * gauges[i].frac, y + lh - Px(4)), IM_COL32(230, 90, 30, 255));
+            dl->AddText(ImVec2(bx + bw + pad, y), kInk, gauges[i].value);
+        }
     }
     if (nmarks) {                                          // scripts' world markers: a pin and a small paper tag
         ImDrawList* dl = ImGui::GetBackgroundDrawList();

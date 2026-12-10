@@ -14,6 +14,7 @@ world, terrain, other machines, the economy, weather, the camera). [ROADMAP.md](
 - [The `loader` table](#the-loader-table)
 - [The `world` table](#the-world-table)
 - [The `terrain` table](#the-terrain-table)
+- [The `store` table](#the-store-table)
 - [Format 2: step, render and cab](#format-2-step-render-and-cab)
 - [Multiplayer and players without the loader](#multiplayer-and-players-without-the-loader)
 - [For code mods](#for-code-mods)
@@ -43,7 +44,7 @@ Do not name a variable `loader` yourself: it would hide the table in that part o
 
 | Name | Where | What |
 | --- | --- | --- |
-| `loader.version` | anywhere | The loader's version, `"2.3.0"`. |
+| `loader.version` | anywhere | The loader's version, `"2.4.0"`. |
 | `loader.game_id` | anywhere | The game build's id, the 12 hex digits on the main menu (`"6567e33bb70c"`). |
 | `loader.game_version` | anywhere | The game's version, `"0.2.0"`. |
 | `loader.log(...)` | anywhere | Writes its arguments, as `tostring` shows them, to `mods\modloader.log` as `luau: ...`. |
@@ -51,6 +52,7 @@ Do not name a variable `loader` yourself: it would hide the table in that part o
 | `loader.key_pressed(mod, setting)` | anywhere | True once each time that key goes down (since your mod last asked). |
 | `loader.show(id, text [, seconds])` | anywhere | A line of text on screen, on the loader's paper slip at the left. It stays `seconds` (1 by default), so a script that shows it every tick keeps it up; one line per `id`, 16 at most; `loader.show(id, nil)` takes it off. Only on this player's screen. |
 | `loader.marker(id, x, y, z, text [, seconds])` | anywhere | A label pinned to a point in the world: a pin and a small paper tag with the text and the distance, drawn where the game's camera sees the point. Kept for `seconds` (1 by default, so a script calling it every tick keeps it up); `loader.marker(id, nil)` takes it off. Up to 32. Only drawn on this player's screen. |
+| `loader.gauge(id, label, value [, min, max [, seconds]])` | anywhere | A bar on screen, on a paper slip at the right: the label, a bar filled from `min` (0) to `max` (1), and the value. Kept for `seconds` (1 by default, so a script that sets it every tick keeps it up); `loader.gauge(id, nil)` takes it off. Up to 12. Only on this player's screen. Loader 2.4.0. |
 | `loader.spawn(item [, "station"])` | anywhere | Orders a shop item (its row name, `"dozer"`, or a mod's item id) the way the F10 spawner does, beside you or `"station"` at the forward station. It runs in the next frame, not inside the script; true when queued, and `mods\modloader.log` says what came (`spawner: ...`). |
 | `loader.toast(text)` | anywhere | A short note at the top of the screen. |
 | `loader.player_pos()` | anywhere | Where the local player is, as a vector (seated: the machine's place); `nil` before a site runs. |
@@ -83,6 +85,7 @@ guest's game they do nothing. See [Multiplayer](#multiplayer-and-players-without
 | `world.add_money(amount)` | Adds to it (a negative amount takes) and returns the new balance. The site saves it. In a game with others, call it on the host's game: the host keeps the money. |
 | `world.move(name, x, z [, yaw])` | Puts a machine down at (x, z), facing `yaw` degrees, with the game's own put-down (the ground's height; what it carries comes along). It runs in the next frame, not inside the script; true when queued, false for no machine of that name. The log says `kit: <name> moved by a script to (x, z)`. |
 | `world.info(name)` | Another machine's readings, the same ones its own script gets from `machine.*`: `{ name, running, rpm, speed, forward_speed, throttle, load, wet, occupied, stalled, towing }`. Only for machines made in the game's machine format (like the script's own machine); the game's built-in machines (dozer, walkers, hooklifts...) give nil, their readings are kept elsewhere. |
+| `world.events([cursor])` | What happened on the site since `cursor`: a list of `{ n, kind, name, tick }` and the new cursor. `kind` is `"added"` / `"removed"` (a machine came onto or left the site; `name` is the machine), `"boarded"` / `"left"` (the machine `loader.controlled()` names changed; on foot is no machine) or `"site"` (`name` is `"entered"` or `"left"`). Call it with no cursor to get only the cursor (start from now), then pass the cursor back each time. The loader looks once a tick and keeps the last 256 events. Loader 2.4.0. |
 | `world.set_weather{ season, temperature, rain, snowfall, wetness }` | Holds the given values on the site every tick (the rest stay the game's), the same values the game's own season choice sets, and starts or stops the rain and snow with them; `world.set_weather(nil)` gives the weather back to the game. On staging 0.2.0 the game shows no falling snow or rain for any weather, its own included: lying snow comes only from a site's starting snow row. On this player's game only. |
 
 ```lua
@@ -118,6 +121,37 @@ if terrain then
     local p = machine.body("frame"):position()
     local name = terrain.material(p.x, terrain.height(p.x, p.z) - 0.2, p.z)
     if name == "mud" then loader.toast("Stuck in the mud?") end
+end
+```
+
+## The `store` table
+
+Values a mod keeps between game starts (loader 2.4.0): settings a player changed, a counter, the last job done.
+Each mod has its own file, `mods\.data\<mod>.txt`; the loader writes changes at most once a second and when the
+game closes. Values are text (4000 characters at most), numbers or true/false; up to 1000 keys a mod.
+
+| Name | What |
+| --- | --- |
+| `store.get(mod, key)` | The value, or nil. |
+| `store.set(mod, key, value)` | Keeps it; `nil` deletes the key. A key is 1 to 128 characters, no `=` or line breaks. |
+| `store.keys(mod)` | A list of the mod's keys, sorted. |
+| `store.clear(mod)` | Deletes all of the mod's keys. |
+
+`mod` is your mod's id (letters, digits, `_`, `-`). The file is this player's: in multiplayer each game keeps its own.
+
+```lua
+if store then
+    local runs = (store.get("my_mod", "runs") or 0) + 1
+    store.set("my_mod", "runs", runs)
+    loader.gauge("my_mod_fuel", "fuel", machine.fuel and machine.fuel() or 0, 0, 1)
+end
+local cursor = world and world.events() and select(2, world.events())
+function step(dt)
+    local list
+    list, cursor = world.events(cursor)
+    for _, e in list do
+        if e.kind == "added" then loader.toast("New on site: " .. e.name) end
+    end
 end
 ```
 

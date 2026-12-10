@@ -38,6 +38,8 @@ void Report(int updatedTo);
 // its version ("0.1.0"), and from Steam the branch picked for it ("public", "staging"; "" not from Steam) and the
 // Steam build id ("27184849"). Read by Prepare.
 const std::string& GameId();
+// mods made for another game build run on trial until the game has run 10 minutes or exits cleanly
+void TrialPassed();
 const std::string& GameNumber();
 const std::string& SteamBranch();
 const std::string& SteamBuild();

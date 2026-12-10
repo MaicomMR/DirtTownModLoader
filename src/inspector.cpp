@@ -282,6 +282,8 @@ void Init(std::uint8_t* game, void (*log)(const char*, ...)) {
 
 bool Poll(bool foreground) {
     static bool last = false;
+    static bool modder = cfg::ModderMode();             // read once: a restart turns it on or off
+    if (!modder) return false;
     bool down = foreground && cfg::Held(cfg::Key("mod_loader", "inspector key"));
     if (down && !last) {
         g_open = !g_open;

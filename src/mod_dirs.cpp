@@ -16,6 +16,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <fstream>
 #include <map>
 #include <mutex>
 #include <set>
@@ -34,6 +35,7 @@ struct Late { std::string name; int need; std::string text; };
 std::vector<Late> g_late;                                 // mods that need a newer loader
 std::vector<std::string> g_foreign;                       // made for other loaders: "name: why"
 std::vector<std::string> g_broken;                        // zips that could not be used: "name: why"
+std::vector<std::string> g_trialNames;                    // loaded on trial: made for other game versions
 std::vector<std::string> g_wrongGame;                     // made for other game versions: "name (made for ...)"
 std::string g_gameId, g_gameNum, g_branch, g_build;
 
@@ -434,6 +436,62 @@ std::vector<std::string> GameList(const fs::path& toml) {
     fclose(f);
     return out;
 }
+// ---- mods made for another game build: loaded on trial (2.4.0)
+// A mod.toml's game = [...] that does not name this build no longer keeps a mod out: most mods still work after a
+// game update. The mod is loaded "on trial": its name goes in mods\.cache\trial.txt while the game runs. If the
+// game then crashes in its first 10 minutes (before a clean exit), the next start turns those mods off
+// for this build (mods\.data\loader_turned_off.txt) and tells the player once. A new version of the mod (its mod.toml
+// changes) gets a new trial. mod_loader.ini "strict game versions = true" keeps the old way: not loaded at all.
+std::set<std::string> g_trial;                             // this start's mods on trial (low names)
+std::map<std::string, std::string> g_off;                  // low name -> "game|stamp" turned off after a crash
+std::vector<std::string> g_turnedOff;                      // turned off this start, for the notice
+fs::path TrialFile() { return g_game / "mods" / ".data" / "loader_trial.txt"; }
+fs::path OffFile() { return g_game / "mods" / ".data" / "loader_turned_off.txt"; }
+std::string TrialStamp(const fs::path& toml) {
+    std::error_code ec;
+    auto t = fs::last_write_time(toml, ec);
+    return std::to_string(ec ? 0 : (long long)t.time_since_epoch().count()) + "-" + std::to_string(ec ? 0 : (long long)fs::file_size(toml, ec));
+}
+bool Strict() {
+    std::ifstream f(g_game / "mod_configs" / "mod_loader.ini");
+    std::string l;
+    while (std::getline(f, l)) {
+        std::string t = Lower(l);
+        if (t.rfind("strict game versions", 0) == 0) { auto e = t.find('='); if (e != std::string::npos) return t.find("true", e) != std::string::npos; }
+    }
+    return false;
+}
+void TrialStart() {
+    std::error_code ec;
+    fs::create_directories(g_game / "mods" / ".data", ec);
+    { std::ifstream f(OffFile()); std::string l; while (std::getline(f, l)) { auto a = l.find('|'); if (a != std::string::npos) g_off[l.substr(0, a)] = l.substr(a + 1); } }
+    std::ifstream f(TrialFile());
+    std::string l, game; bool any = false;
+    if (std::getline(f, game)) while (std::getline(f, l)) {
+        auto a = l.find('|'); if (a == std::string::npos) continue;
+        if (game != g_gameId) continue;                    // the game updated since: everyone gets a new trial
+        g_off[l.substr(0, a)] = game + "|" + l.substr(a + 1);
+        g_turnedOff.push_back(l.substr(0, a)); any = true;
+        Log("mod %s: on trial for game %s and the game stopped without a clean exit: turned off for this game build", l.substr(0, a).c_str(), game.c_str());
+    }
+    f.close();
+    fs::remove(TrialFile(), ec);
+    if (any) { std::ofstream o(OffFile()); for (auto& [k, v] : g_off) o << k << "|" << v << "\n"; }
+}
+// true: load it on trial; false: turned off after a crash (the same mod.toml on this game)
+bool TrialAdmit(const std::string& low, const fs::path& toml) {
+    auto it = g_off.find(low);
+    std::string want = g_gameId + "|" + TrialStamp(toml);
+    if (it != g_off.end() && it->second == want) return false;
+    g_trial.insert(low + "|" + TrialStamp(toml));
+    return true;
+}
+void TrialWrite() {
+    if (g_trial.empty()) return;
+    std::ofstream o(TrialFile());
+    o << g_gameId << "\n";
+    for (auto& t : g_trial) o << t << "\n";
+}
 bool GameFits(const std::vector<std::string>& list) {
     if (list.empty() || g_gameId.empty()) return true;    // not said, or the game's id not found: load it
     for (auto& g : list) {
@@ -445,6 +503,13 @@ bool GameFits(const std::vector<std::string>& list) {
 }  // namespace
 
 const std::string& GameId() { return g_gameId; }
+void TrialPassed() {
+    static bool done = false;
+    if (done) return;
+    done = true;
+    std::error_code ec;
+    if (fs::remove(TrialFile(), ec)) Log("mods on trial: the game ran 10 minutes, they passed for this start");
+}
 const std::string& GameNumber() { return g_gameNum; }
 const std::string& SteamBranch() { return g_branch; }
 const std::string& SteamBuild() { return g_build; }
@@ -687,6 +752,8 @@ void Prepare(const fs::path& game, const char* loaderVersion, LogFn log) {
     g_moved.clear(); g_stuck.clear();
     MoveFromGameFolders(root, gameMods);
 
+    TrialStart();
+    bool strict = Strict();
     struct Mod { std::string name, low; fs::path dir; std::string zip; };
     std::vector<Mod> all;
     std::set<std::string> taken;
@@ -762,9 +829,17 @@ void Prepare(const fs::path& game, const char* loaderVersion, LogFn log) {
             if (!GameFits(games)) {
                 std::string l;
                 for (auto& g : games) l += (l.empty() ? "" : ", ") + g;
-                Log("mod %s%s: made for game %s, this is %s: not loaded", m.name.c_str(), from.c_str(), l.c_str(), g_gameId.c_str());
-                g_wrongGame.push_back(m.name + " (made for " + l + ")");
-                continue;
+                if (strict) {
+                    Log("mod %s%s: made for game %s, this is %s: not loaded (strict game versions)", m.name.c_str(), from.c_str(), l.c_str(), g_gameId.c_str());
+                    g_wrongGame.push_back(m.name + " (made for " + l + ")");
+                    continue;
+                }
+                if (!TrialAdmit(m.low, toml)) {
+                    Log("mod %s%s: made for game %s and it stopped the game on this build: still off (a new version of the mod gets another try)", m.name.c_str(), from.c_str(), l.c_str());
+                    continue;
+                }
+                Log("mod %s%s: made for game %s, this is %s: loaded on trial (turned off by itself if it stops the game)", m.name.c_str(), from.c_str(), l.c_str(), g_gameId.c_str());
+                g_trialNames.push_back(m.name + " (made for " + l + ")");
             }
         }
         // made for other loaders: say so instead of failing quietly
@@ -778,6 +853,7 @@ void Prepare(const fs::path& game, const char* loaderVersion, LogFn log) {
         g_dirs.push_back(m.dir);
         Log("mod folder %s%s", U8(m.dir).c_str(), from.c_str());
     }
+    TrialWrite();
     // copies the loader made for mods that are gone or turned off
     for (auto& t : gameMods)
         for (auto& e : fs::directory_iterator(t, ec)) {
@@ -856,6 +932,22 @@ void Report(int updatedTo) {
                         "not at the station:\n", key = "format" + std::to_string(g_gameFormat);
         for (auto& o : g_oldFormat) { t += "\n  - " + o; key += "|" + o; }
         t += "\n\nWait for an update of the mod made for this version of Dirt Town.";
+        Notice(key, t);
+    }
+    if (!g_trialNames.empty()) {
+        std::string t = "These mods are made for another version of Dirt Town. They are loaded anyway, most mods still work "
+                        "after a game update:\n", key = "trial:" + g_gameId;
+        for (auto& w : g_trialNames) { t += "\n  - " + w; key += "|" + w; }
+        t += "\n\nIf one of them stops the game, the loader turns it off by itself the next time and tells you. "
+             "A new version of that mod gets another try.";
+        Notice(key, t);
+    }
+    if (!g_turnedOff.empty()) {
+        std::string t = "The game stopped while these mods, made for another version of Dirt Town, were on trial. They are "
+                        "turned off for this version of the game:\n", key = "off:" + g_gameId;
+        for (auto& w : g_turnedOff) { t += "\n  - " + w; key += "|" + w; }
+        t += "\n\nWhen the mod gets an update it is tried again. To try the same version again, delete "
+             "mods\\.data\\loader_turned_off.txt.";
         Notice(key, t);
     }
     if (!g_wrongGame.empty()) {

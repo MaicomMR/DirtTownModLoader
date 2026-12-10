@@ -421,7 +421,8 @@ static DWORD WINAPI LoadPlugins(LPVOID) {
     }
     std::sort(dlls.begin(), dlls.end());
     std::string hv = Lower(cfg::Get("mod_loader", "hot reload"));
-    bool hot = hv == "true" || hv == "1" || hv == "yes" || hv == "on";
+    bool hot = cfg::ModderMode() && (hv == "true" || hv == "1" || hv == "yes" || hv == "on");
+    Log("modder mode %s", cfg::ModderMode() ? "on: the inspector and hot reload work (mod_loader.ini)" : "off");
     if (hot) {
         fs::path dir = g_game / "mods" / ".cache" / "hot";
         fs::remove_all(dir, ec);                          // last session's copies
@@ -550,6 +551,7 @@ static LONG WINAPI CrashNote(EXCEPTION_POINTERS* ep) {
 }
 
 BOOL WINAPI DllMain(HINSTANCE h, DWORD why, LPVOID) {
+    if (why == DLL_PROCESS_DETACH) { mods::TrialPassed(); return TRUE; }   // a clean exit: mods on trial passed
     if (why != DLL_PROCESS_ATTACH) return TRUE;
     DisableThreadLibraryCalls(h);
     g_self = h;

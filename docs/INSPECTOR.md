@@ -1,10 +1,10 @@
 # The inspector
 
-A tool for mod makers, built into the loader from 2.3.0. Set a key for it first (it is off by default since 2.4.0), then in a site press that key to open a window with the site's
+A tool for mod makers, built into the loader from 2.3.0. Turn on modder mode first (the inspector is off for players since 2.4.0), then in a site press Ctrl+F6 to open a window with the site's
 machines and a live view of their memory. Use it to find where the game keeps a value (a joint's angle, a load, an
 engine reading) before you use it in a code mod or ask for it in the loader's Luau tables ([LUAU.md](LUAU.md)).
 
-The key is `inspector key` in `mod_configs\mod_loader.ini`, `none` by default (F6 until 2.3.x; other mods use F6). For example `inspector key = Ctrl+F6`. The game itself uses F1, F2, F7, F8 and F9.
+It only works with [modder mode](MODDER_MODE.md) on (`modder mode = true` in `mod_configs\mod_loader.ini`). The key is `inspector key` there, `Ctrl+F6` by default (plain F6 until 2.3.x; other mods use F6). The game itself uses F1, F2, F7, F8 and F9.
 While the window is open the mouse is the window's; press the key again or click the cross to close it.
 
 ## The window

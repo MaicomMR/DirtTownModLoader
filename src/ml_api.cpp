@@ -49,7 +49,14 @@ std::mutex g_subLock;
 void Fault(Sub& s, int ev, DWORD code) {
     int n = ++s.faults;
     if (n <= 3) Log("%s: fault %08lX in its %s callback", s.mod, code, kNames[ev]);
-    if (n == 5) { s.off = true; Log("%s: its %s callback faulted 5 times: no longer called", s.mod, kNames[ev]); }
+    if (n == 3) {                                          // the whole mod stops, not one callback: half a mod does harm
+        int k = 0;
+        for (int e = 0; e < ML_EVENT_COUNT; e++) for (int i = 0, m = g_nsubs[e].load(); i < m; i++)
+            if (!strcmp(g_subs[e][i].mod, s.mod) && !g_subs[e][i].off) { g_subs[e][i].off = true; k++; }
+        Log("%s: faulted 3 times in its %s callback: the mod is turned off until the game restarts (%d callbacks)", s.mod, kNames[ev], k);
+        char t[160]; snprintf(t, sizeof t, "%s stopped working and was turned off (mods\\modloader.log)", s.mod);
+        Toast(t);
+    }
 }
 template <class F> void Each(int ev, F call) {
     int n = g_nsubs[ev].load(std::memory_order_acquire);
@@ -433,7 +440,11 @@ void Declare(const std::string& mod, const std::vector<std::string>& events) {
 bool Wants(int ev) { return ev > 0 && ev < ML_EVENT_COUNT && g_wanted[ev]; }
 void SetAvailable(int ev, bool on) { if (ev > 0 && ev < ML_EVENT_COUNT) g_avail[ev] = on; }
 
-void Tick(std::uintptr_t site) { luau::SetSite(site); Each(ML_TICK, [&](Sub& s) { C1(s, ML_TICK, site); }); }
+void Tick(std::uintptr_t site) {
+    static ULONGLONG since = 0;
+    if (site && !since) since = GetTickCount64();
+    if (site && GetTickCount64() - since > 600000) mods::TrialPassed();
+    luau::SetSite(site); Each(ML_TICK, [&](Sub& s) { C1(s, ML_TICK, site); }); }
 void Frame(std::uintptr_t site) { Each(ML_FRAME, [&](Sub& s) { C1(s, ML_FRAME, site); }); }
 void DrawItem(std::uintptr_t obj, std::uint8_t* item) { Each(ML_DRAW_ITEM, [&](Sub& s) { C2(s, ML_DRAW_ITEM, obj, item); }); }
 void TrailerItem(std::uintptr_t t, std::uint8_t* item) { Each(ML_TRAILER_ITEM, [&](Sub& s) { C2(s, ML_TRAILER_ITEM, t, item); }); }

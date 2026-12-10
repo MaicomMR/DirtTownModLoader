@@ -5,10 +5,10 @@ need to restart the game or reload the site.
 
 ## Turning it on
 
-In `mod_configs\mod_loader.ini`:
+In `mod_configs\mod_loader.ini` turn on [modder mode](MODDER_MODE.md); hot reload is on with it (set `hot reload = false` to keep it off):
 
 ```
-hot reload = true
+modder mode = true
 ```
 
 Then restart the game once. It's off by default because players don't need it.

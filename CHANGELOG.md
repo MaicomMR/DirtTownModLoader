@@ -2,8 +2,9 @@
 
 ## 2.4.0
 
+- Mods made for another game build load anyway, on trial: if one stops the game it is turned off by itself the next start (for that build, until the mod updates). A code mod that faults 3 times is turned off for that game start. `strict game versions = true` keeps the old way. See GAME_VERSIONS.md.
 - Luau: `loader.gauge` (bars on screen), `world.events` (machines added and removed, boarding, entering a site) and the `store` table (values kept between game starts, `mods\.data`). See LUAU.md.
-- The inspector is off by default (it took F6, which other mods use). Turn it on with `inspector key = <key>` in mod_loader.ini.
+- Modder mode (`modder mode = false` by default in mod_loader.ini): the tools for mod makers, the inspector (now Ctrl+F6, F6 is free for other mods) and hot reload, only work with it on. Players get only the mod loader. See MODDER_MODE.md.
 
 - Hot reload for code mods: `hot reload = true` in `mod_configs\mod_loader.ini` loads each DLL from a copy and
   swaps in a rebuilt DLL while the game runs (optional `MLUnload` export). See HOT_RELOAD.md.

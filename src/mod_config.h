@@ -35,4 +35,5 @@ bool Held(const Hotkey& h, bool shiftFree = true, bool* tapped = nullptr);
 std::string Name(const Hotkey& h, bool all = false);
 // a plain setting's text ("" when not set)
 std::string Get(const char* file, const char* name);
+bool ModderMode();                                     // mod_loader.ini "modder mode = true": the mod maker tools work
 }

@@ -59,8 +59,8 @@ The same build id always means the same `dirttown.exe`, whichever branch it came
    own texts).
 2. **The Steam branch and build number**, from `steamapps\appmanifest_5275590.acf` (the branch you picked under
    Properties > Betas). Only for the log and the messages.
-3. **Each mod's `game = [...]` line**, if it has one (see below). A mod made for other builds is not loaded, and the
-   player gets one message that names it.
+3. **Each mod's `game = [...]` line**, if it has one (see below). Since 2.4.0 a mod made for other builds still
+   loads, on trial (see [Mods made for another build](#mods-made-for-another-build-on-trial)).
 4. **The loader's own engine changes** go in only when the build id and the exe's size are the build the loader is
    made for. On any other build they stay out, and if a mod needs them the player gets one message naming those
    mods and what to do.
@@ -107,8 +107,8 @@ game = ["9b728dc85f75"]          # the builds this mod's addresses are for; add 
 
 - Put `game` before the first `[table]` in `mod.toml`, on one line.
 - Each entry is a build id, the full 12 digits or at least the first 7 (`"9b728dc"`). `"any"` means every build.
-- On a build that is not listed the whole mod is skipped (its files and its DLL), the log says why, and the player
-  gets one message: the mod, the builds it is made for, and the build they have.
+- On a build that is not listed the mod loads on trial (below). With `strict game versions = true` in
+  `mod_configs\mod_loader.ini` it is skipped instead, as before 2.4.0.
 - If the loader could not read the game's build id it loads the mod anyway (and the log says so).
 - `game` needs loader 2.0.4. Write `loader = "2.0.4"` too, so an older loader (which ignores `game`) tells the
   player to update instead of loading the mod on the wrong build.
@@ -160,3 +160,26 @@ What mod makers do:
 - data mods, machine mods and event-only code mods: nothing, they follow the loader;
 - mods with their own addresses: find the new addresses, add the new build id to `game = [...]` (and to the DLL's
   table), release an update. Players on the old build keep working as long as the old id stays in the list.
+
+## Mods made for another build: on trial
+
+Most mods still work after a game update, so the loader (2.4.0 and newer) does not keep them out. A mod whose
+`game = [...]` does not name the running build is loaded anyway, **on trial**:
+
+1. The log says `loaded on trial` and the player gets one message naming those mods.
+2. While the game runs, their names are kept in `mods\.data\loader_trial.txt`.
+3. If the game exits cleanly or runs 10 minutes, they pass and nothing more happens.
+4. If the game stops before that (a crash), the next start turns those mods off **for this game build**
+   (`mods\.data\loader_turned_off.txt`) and tells the player once.
+5. A new version of the mod (its `mod.toml` changes) gets a new trial; so does every mod after the next game update.
+   To try the same version again, delete `loader_turned_off.txt`.
+
+A code mod whose callbacks fault 3 times is turned off for the rest of that game start (all of its callbacks), with
+a note on screen, whatever build it is made for. The game keeps running.
+
+A crash on trial can come from something else than the mod; the player can then delete `loader_turned_off.txt`.
+Players who want the old behaviour set `strict game versions = true` in `mod_configs\mod_loader.ini`.
+
+For mod makers: keep `game = [...]` to say which builds you tested. Don't make your DLL refuse to run on other builds:
+check that what you need is there (a pattern, a size, `MLApi` returning non-zero) and turn off only the part that is
+missing, so the mod keeps working across updates and only needs a fix when something really changed.

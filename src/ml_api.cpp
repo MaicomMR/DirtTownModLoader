@@ -34,7 +34,14 @@ bool g_avail[ML_EVENT_COUNT] = {};
 
 // subscribers: appended on the loading thread, read on the game's threads (the count goes up after the slot is set)
 constexpr int kMax = 16;
-struct Sub { void* fn; char mod[40]; std::atomic<int> faults; std::atomic<bool> off; };
+struct Sub { void* fn; char mod[40]; std::atomic<int> faults; std::atomic<bool> off; HMODULE owner; bool dead; };
+std::atomic<int> g_inflight{0};                          // callbacks running now (hot reload waits for 0)
+std::set<HMODULE> g_hookOwners;                           // code mods that used HookCall (never unloaded)
+HMODULE OwnerOf(const void* fn) {
+    HMODULE m = nullptr;
+    GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCWSTR)fn, &m);
+    return m;
+}
 Sub g_subs[ML_EVENT_COUNT][kMax];
 std::atomic<int> g_nsubs[ML_EVENT_COUNT];
 std::mutex g_subLock;
@@ -46,10 +53,13 @@ void Fault(Sub& s, int ev, DWORD code) {
 }
 template <class F> void Each(int ev, F call) {
     int n = g_nsubs[ev].load(std::memory_order_acquire);
+    if (!n) return;
+    g_inflight.fetch_add(1, std::memory_order_acq_rel);
     for (int i = 0; i < n; i++) {
         Sub& s = g_subs[ev][i];
-        if (!s.off) call(s);
+        if (!s.off.load(std::memory_order_acquire)) call(s);
     }
+    g_inflight.fetch_sub(1, std::memory_order_acq_rel);
 }
 // one guarded call per signature (no C++ objects with destructors in these frames)
 void C1(Sub& s, int ev, std::uintptr_t a) {
@@ -86,9 +96,16 @@ int ApiSubscribe(const char* mod, int ev, void* fn) {
     }
     std::lock_guard<std::mutex> lk(g_subLock);
     int n = g_nsubs[ev].load();
-    if (n >= kMax) return 0;
+    for (int i = 0; i < n; i++) {                         // a slot a hot-reloaded build left: used again
+        Sub& s = g_subs[ev][i];
+        if (!s.dead) continue;
+        s.fn = fn; snprintf(s.mod, sizeof s.mod, "%s", mod ? mod : "?"); s.faults = 0; s.owner = OwnerOf(fn); s.dead = false;
+        s.off.store(false, std::memory_order_release);
+        return 1;
+    }
+    if (n >= kMax) { Log("%s: no room for another %s callback (%d at most)", mod ? mod : "?", kNames[ev], kMax); return 0; }
     Sub& s = g_subs[ev][n];
-    s.fn = fn; snprintf(s.mod, sizeof s.mod, "%s", mod ? mod : "?"); s.faults = 0; s.off = false;
+    s.fn = fn; snprintf(s.mod, sizeof s.mod, "%s", mod ? mod : "?"); s.faults = 0; s.off = false; s.owner = OwnerOf(fn); s.dead = false;
     g_nsubs[ev].store(n + 1, std::memory_order_release);
     return 1;
 }
@@ -324,6 +341,7 @@ bool WriteRel(std::uint8_t* at, std::int32_t rel, const char*& how) {
 int ApiHookCall(const char* mod, std::uint32_t site, std::uint32_t expect, void* fn, void** orig) {
     const char* m = mod ? mod : "?";
     if (!fn || !orig) { Log("%s: HookCall at +0x%X: no function or no place for the original", m, site); return 0; }
+    { std::lock_guard<std::mutex> lk(g_subLock); if (HMODULE o = OwnerOf(fn)) g_hookOwners.insert(o); }
     std::lock_guard<std::mutex> lk(g_hookLock);
     std::uint32_t size = ImageSize();
     if (!InCode(site, 5) || expect >= size) {
@@ -444,6 +462,24 @@ int Cards(MLCard* out, int max) {
     return n;
 }
 void Toast(const char* t) { ApiToast(t); }
+
+bool DropModule(void* mv, std::string* why) {
+    HMODULE m = (HMODULE)mv;
+    {
+        std::lock_guard<std::mutex> lk(g_subLock);
+        if (g_hookOwners.count(m)) { if (why) *why = "it hooked the game's code with HookCall, which cannot be undone"; return false; }
+        for (int ev = 1; ev < ML_EVENT_COUNT; ev++) {
+            int n = g_nsubs[ev].load();
+            for (int i = 0; i < n; i++) {
+                Sub& s = g_subs[ev][i];
+                if (s.owner == m && !s.dead) { s.off.store(true, std::memory_order_release); s.dead = true; }
+            }
+        }
+    }
+    for (int i = 0; i < 2000 && g_inflight.load(std::memory_order_acquire); i++) Sleep(1);   // let running callbacks end
+    if (g_inflight.load()) { if (why) *why = "a callback did not finish within 2 s"; return false; }
+    return true;
+}
 const char* TakeToast() {
     static char t[128];
     const char* r = nullptr;

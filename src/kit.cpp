@@ -1540,7 +1540,7 @@ struct LightBuild {
     uint32_t springs, springCalls[2];                     // the site's springs, called twice a tick: tick
     uint32_t drawItem;                                    // the draw-item routine (its 0x71-byte body runs on the stub page)
     uint32_t hudSite, hudFn, lateSite, lateFn; const char* lateBefore;   // the main loop's HUD call and the call after it
-    bool siteRdi;                                         // the main loop keeps the site in rdi (else r15)
+    int siteReg;                                          // where the main loop keeps the site: 0 r15, 1 rdi, 2 r12
     uint32_t mouseSite; const char* mouseBytes; int mouseLen;            // cmp <flag>, [rsp + x]: the mouse for the UI
     uint32_t cabCall, cabDraw, camCall, camFn, cabChk1, cabChk2;
     uint32_t footCall, footLea, addText;                  // the main menu's foot line (AddText) and its lea of the text
@@ -1551,7 +1551,7 @@ static const LightBuild kLight[] = {
     { "d688fe6ae923", 32177152,
       0xBFBA10, { 0xE394D2, 0xE3BA27 },
       0x2F08D0,
-      0x82105A, 0x809800, 0x821AC6, 0xC07960, "4c89fa4c89f1", false,
+      0x82105A, 0x809800, 0x821AC6, 0xC07960, "4c89fa4c89f1", 0,
       0x81DB30, "3a9c24c0020000", 7,
       0x7FE5FA, 0x1154FB0, 0x82096F, 0x809260, 0x1154E0B, 0x1154E9D,
       0x11A96A2, 0x11A95CF, 0x1755EF0,
@@ -1561,7 +1561,7 @@ static const LightBuild kLight[] = {
     { "6567e33bb70c", 32364032,
       0xC17C50, { 0xE90692, 0xE92BE7 },
       0x300E90,
-      0x837DF9, 0x820380, 0x838836, 0xC24240, "4889fa4c89f1", true,
+      0x837DF9, 0x820380, 0x838836, 0xC24240, "4889fa4c89f1", 1,
       0x834780, "3a9c24b0020000", 7,
       0x814FAA, 0x11745B0, 0x837726, 0x81FDE0, 0x117440B, 0x117449D,
       0x11CFCE2, 0x11CFC0F, 0x177BAF0,
@@ -1571,12 +1571,23 @@ static const LightBuild kLight[] = {
     { "48a77946f76f", 32450048,
       0xC3AB30, { 0xEADB99, 0xEAFE60 },
       0x32B690,
-      0x869D49, 0x851D80, 0x86A8D6, 0xC470E0, "4889fa4c89f1", true,
+      0x869D49, 0x851D80, 0x86A8D6, 0xC470E0, "4889fa4c89f1", 1,
       0x866650, "3a9c2470020000", 7,
       0x84683A, 0x118B270, 0x869676, 0x8517E0, 0x118B0CB, 0x118B15D,
       0x11E5A62, 0x11E598F, 0x178A870,
       { 0x20E27C8, 0x1B7B4F8, 0x1B7B4F0, 0x20E2840, 0x1715B50, 0x1767D8E },
       0x15750, 0x15B3C, 0x15BF4, 0x15680 },
+    // game 0.2.0 (staging 2026-12-10, Steam build 27290801, wheels + articulation): mapped from 48a7 with port_tools
+    // (fnpair/offpair, port_5c25.py, chk_6567.py); site fields +0x20
+    { "5c25db8fe242", 32745472,
+      0xC74CF0, { 0xEE85D9, 0xEEA8A0 },
+      0x35B6D0,
+      0x8A2D11, 0x88AEC0, 0x8A2D56, 0xC812A0, "4c89e24c89f1", 2,
+      0x89F800, "3a9c2490020000", 7,
+      0x87F81A, 0x11C7530, 0x8A2628, 0x88A920, 0x11C738B, 0x11C741D,
+      0x1225BB1, 0x1225ADE, 0x17C9DF0,
+      { 0x21297A8, 0x1BBB4F8, 0x1BBB4F0, 0x2129820, 0x17550D0, 0x17A730E },
+      0x15770, 0x15B5C, 0x15C14, 0x156A0 },
 };
 static const LightBuild* g_light = nullptr;
 
@@ -1585,6 +1596,8 @@ extern "C" void KitHudThunkR15();
 extern "C" void KitHudLateThunkR15();
 extern "C" void KitHudThunkRdi();
 extern "C" void KitHudLateThunkRdi();
+extern "C" void KitHudThunkR12();
+extern "C" void KitHudLateThunkR12();
 extern "C" void KitMouseThunkBl();
 extern "C" void KitLightSprings();
 extern "C" void KitLightTick(uintptr_t site) { ml::Tick(site); }
@@ -1626,10 +1639,10 @@ static bool PatchLight(const LightBuild& L) {
     if (imgui && Call5Is(L.hudSite, L.hudFn) && Call5Is(L.lateSite, L.lateFn) && BytesAre(L.lateSite - 6, L.lateBefore) &&
         BytesAre(L.mouseSite, L.mouseBytes)) {
         g_kitHudNext = (uint64_t)(g_ib + L.hudFn);
-        absJmp(stubs + 0x40, L.siteRdi ? (void*)&KitHudThunkRdi : (void*)&KitHudThunkR15);
+        absJmp(stubs + 0x40, L.siteReg == 2 ? (void*)&KitHudThunkR12 : L.siteReg == 1 ? (void*)&KitHudThunkRdi : (void*)&KitHudThunkR15);
         w.Call(L.hudSite, stubs + 0x40);
         g_kitLateNext = (uint64_t)(g_ib + L.lateFn);
-        absJmp(stubs + 0x60, L.siteRdi ? (void*)&KitHudLateThunkRdi : (void*)&KitHudLateThunkR15);
+        absJmp(stubs + 0x60, L.siteReg == 2 ? (void*)&KitHudLateThunkR12 : L.siteReg == 1 ? (void*)&KitHudLateThunkRdi : (void*)&KitHudLateThunkR15);
         w.Call(L.lateSite, stubs + 0x60);
         // the mouse: the replaced compare runs again on the stub page, then back
         uint8_t* back = stubs + 0x80;

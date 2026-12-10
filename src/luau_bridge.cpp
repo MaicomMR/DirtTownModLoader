@@ -20,6 +20,8 @@
 #include <cstring>
 #include <cmath>
 #include <string>
+#include <mutex>
+#include <vector>
 #include <vector>
 
 namespace luau {
@@ -35,6 +37,7 @@ std::uintptr_t g_site = 0;
 
 struct Fn { std::string mod, lib, name; int (*fn)(void*); };
 std::vector<Fn> g_fns;
+std::mutex g_fnLock;                                       // g_fns: code mods add (and hot reload takes) on other threads
 
 // ---- finding things in the image
 void Sections() {
@@ -1040,6 +1043,8 @@ bool Reserved(const char* lib) {
 
 // put the libraries into a script's state; _G is still writable here
 void Install(void* L) {
+    std::vector<Fn> fns;
+    { std::lock_guard<std::mutex> lk(g_fnLock); fns = g_fns; }
     int top = L_.gettop(L);
     L_.createtable(L, 0, 16);
     L_.pushstring(L, g_api ? g_api->loader_version : ""); L_.setfield(L, -2, "version");
@@ -1058,7 +1063,7 @@ void Install(void* L) {
     SetFn(L, "loader", "is_host", &LibIsHost);
     SetFn(L, "loader", "simulator", &LibSimulator);
     SetFn(L, "loader", "simulated_here", &LibSimulatedHere);
-    for (auto& f : g_fns) if (f.lib == "loader") SetFn(L, "loader", f.name.c_str(), f.fn);
+    for (auto& f : fns) if (f.lib == "loader") SetFn(L, "loader", f.name.c_str(), f.fn);
     L_.setfield(L, ML_LUA_GLOBALSINDEX, "loader");
     L_.createtable(L, 0, 8);
     SetFn(L, "world", "tick", &WorldTick);
@@ -1066,7 +1071,7 @@ void Install(void* L) {
     SetFn(L, "world", "machines", &WorldMachines);
     SetFn(L, "world", "find", &WorldFind);
     SetFn(L, "world", "nearest", &WorldNearest);
-    for (auto& f : g_fns) if (f.lib == "world") SetFn(L, "world", f.name.c_str(), f.fn);
+    for (auto& f : fns) if (f.lib == "world") SetFn(L, "world", f.name.c_str(), f.fn);
     SetFn(L, "world", "info", &WorldInfo);
     SetFn(L, "world", "set_weather", &WorldSetWeather);
     SetFn(L, "world", "move", &WorldMove);
@@ -1082,18 +1087,18 @@ void Install(void* L) {
     SetFn(L, "terrain", "dig", &TerrainDig);
     SetFn(L, "terrain", "fill", &TerrainFill);
     SetFn(L, "terrain", "flatten", &TerrainFlatten);
-    for (auto& f : g_fns) if (f.lib == "terrain") SetFn(L, "terrain", f.name.c_str(), f.fn);
+    for (auto& f : fns) if (f.lib == "terrain") SetFn(L, "terrain", f.name.c_str(), f.fn);
     L_.setfield(L, ML_LUA_GLOBALSINDEX, "terrain");
     // code mods' own tables
     std::vector<std::string> done;
-    for (auto& f : g_fns) {
+    for (auto& f : fns) {
         if (f.lib == "loader" || f.lib == "world" || f.lib == "terrain") continue;
         bool seen = false;
         for (auto& d : done) if (d == f.lib) seen = true;
         if (seen) continue;
         done.push_back(f.lib);
         L_.createtable(L, 0, 8);
-        for (auto& g : g_fns) if (g.lib == f.lib) SetFn(L, g.lib.c_str(), g.name.c_str(), g.fn);
+        for (auto& g : fns) if (g.lib == f.lib) SetFn(L, g.lib.c_str(), g.name.c_str(), g.fn);
         L_.setfield(L, ML_LUA_GLOBALSINDEX, f.lib.c_str());
     }
     L_.settop(L, top);
@@ -1126,6 +1131,7 @@ int ApiLuauFunction(const char* mod, const char* lib, const char* name, int (*fn
         static const char* own[] = { "tick", "weather", "machines", "find", "nearest", nullptr };
         for (int i = 0; own[i]; i++) if (!strcmp(name, own[i])) { Log("%s: LuauFunction world.%s: the loader's own", m, name); return 0; }
     }
+    std::lock_guard<std::mutex> lk(g_fnLock);
     for (auto& f : g_fns) if (f.lib == lib && f.name == name) {
         Log("%s: LuauFunction %s.%s: %s added it already", m, lib, name, f.mod.c_str()); return 0;
     }
@@ -1137,6 +1143,16 @@ int ApiLuauFunction(const char* mod, const char* lib, const char* name, int (*fn
 
 const MLLuau* Api() { return g_ready ? &g_lua : nullptr; }
 int LuauFunction(const char* mod, const char* lib, const char* name, int (*fn)(void*)) { return ApiLuauFunction(mod, lib, name, fn); }
+int Forget(void* module) {
+    std::lock_guard<std::mutex> lk(g_fnLock);
+    int n = 0;
+    for (size_t i = 0; i < g_fns.size();) {
+        HMODULE o = nullptr;
+        GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCWSTR)g_fns[i].fn, &o);
+        if (o == (HMODULE)module) { g_fns.erase(g_fns.begin() + i); n++; } else i++;
+    }
+    return n;
+}
 int Session(int* player) { int p = PlayerNo(); if (player) *player = p; return Online() ? 1 : 0; }
 }  // namespace luau
 

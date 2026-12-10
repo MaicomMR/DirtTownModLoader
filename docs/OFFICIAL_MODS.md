@@ -79,6 +79,27 @@ Rules of the copy (they are in the loader's `mod_dirs.cpp`):
   directly in it are copied: the game reads no subfolders.
 - If the game's mods folder does not exist yet, the game makes it on its first start: start the game once more.
 
+## What changed on staging 2026-12-10: wheels and articulated steering
+
+The developers' new staging build (2026-12-10) keeps **format 2** and adds to it, so every format 2 mod still loads.
+Its kit (`dirt-town-mods.zip`, 15.4 MB) has a second example, `articulated_hauler`, the game's six-wheeled rock truck.
+
+- **Wheels:** `[wheels]` (tyre, strut and soil figures), `[[axle]]` (16, a mirrored pair on a body, `strut` or
+  `tyre` mount) and `[[bogie]]` (8, walking beams over two axles). A machine rolls on tracks or on axles, and the
+  axles stand on exactly two lines.
+- **`[[wheel_drive]]`:** gears, brakes and parking brake; the engine on it has no governor. One drive a machine.
+- **Articulation:** `[[joint]] kind = "articulation"` with two axes. A motored axis (`hz`, `damping`) is turned by
+  a `[[steer]]` (`held = true` gives the game's steering-return feel); a free axis may have a `[[roll_spring]]`.
+  The wheels themselves don't steer yet ("It will be in the next patch", the developers said).
+- **Beds:** a body's `hopper` shape and `bears = true`, a `[[container]]` that carries and sells a load, a chain
+  `[[tailgate]]`, a ram's `load` (its inertia grows with the bed's load) and `revs`.
+- Also new: `inertia_box` as a list of boxes, a hull's `nose` chamfer, body-wide `grains`, `[warning_light]`,
+  `[[tell_tale]]`, `[[bed_voice]]`, `[[jolt_voice]]`, `[[drive_voice]]`, and WAVs up to 4 MB.
+- State slots: the 32 now count 2 for each articulation and 2 for each bogie. Saves and other players' games carry
+  steer, roll, beams, tailgate and hitch.
+
+The loader copies these mods as it did before (format 2). Run `tools\dt_check.py` on yours before you start the game.
+
 ## What changed in 48a77946f76f: mod format 2
 
 Staging build **0.2.0 48a77946f76f** (Steam build 27267753, 2026-12-09) came with a new `dirt-town-mods.zip`, and

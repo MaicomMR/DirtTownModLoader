@@ -1,5 +1,20 @@
 # Changelog
 
+## 2.4.0 (in progress, not released)
+
+- Hot reload for code mods: `hot reload = true` in `mod_configs\mod_loader.ini` loads each DLL from a copy and
+  swaps in a rebuilt DLL while the game runs (optional `MLUnload` export). See HOT_RELOAD.md.
+- Fix: a code mod's 17th callback for one event was dropped silently; the log now says so.
+- Fix: Luau functions added by code mods are now read under a lock (a mod adding one while a machine's scripts
+  started could crash).
+- New tool `tools/dt_check.py`: checks a format 2 mod before you start the game, including the 2026-12-10 staging rows
+  (wheels, axles, bogies, articulations, steers, roll springs, wheel drive, container, tailgate).
+- OFFICIAL_MODS.md: what the 2026-12-10 staging kit adds.
+- Staging 0.2.0 5c25db8fe242 (Steam build 27290801, 2026-12-10): the loader's hooks, F10 spawner, ml API and Luau
+  libraries are ported from 48a77946f76f. The site's fields moved +0x20 (the machine's did not), and the main loop now
+  keeps the site in r12, so the frame hook has new stubs for that register. Since 2026-12-10 public is the same
+  build. Tested in game: F10 spawn and remove, F6 inspector, the Luau calls, hot reload.
+
 ## 2.3.1
 
 - Staging 0.2.0 48a77946f76f (Steam build 27267753, 2026-12-09): the loader's hooks, the F10 spawner, the ml API

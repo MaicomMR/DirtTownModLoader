@@ -47,6 +47,9 @@ void Camera(std::uintptr_t camera);
 int Cards(MLCard* out, int max);
 const char* TakeToast();
 void Toast(const char* t);                               // a passing note from the loader itself
+// hot reload: every event callback of this module is dropped and their slots freed (true), once no callback runs.
+// false (and why) for a module that used HookCall: its hooks stay, so it must stay loaded.
+bool DropModule(void* module, std::string* why);
 }
 
 extern "C" std::uint8_t g_modMouse;                      // a mod's window has the mouse (kit_thunks.asm)

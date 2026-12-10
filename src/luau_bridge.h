@@ -9,6 +9,9 @@ namespace luau {
 bool Init(std::uint8_t* game, void (*log)(const char*, ...), const MLApi* api);
 const MLLuau* Api();                                     // null when the game's Luau was not found
 int LuauFunction(const char* mod, const char* lib, const char* name, int (*fn)(void*));
+// hot reload: takes out the Luau functions this module added (so its new build may add them again), how many.
+// Scripts started before keep the old ones, so a module that added any is kept loaded.
+int Forget(void* module);
 int Session(int* player);                                // MLApi.Session: 1 in a multiplayer session, *player 0 = host
 int Shows(char (*out)[208], int max);                 // scripts' loader.show lines now up
 struct MarkerOut { float x, y, dist; char text[96]; };

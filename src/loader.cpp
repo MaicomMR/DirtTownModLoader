@@ -35,6 +35,7 @@
 #include "mod_config.h"
 #include "mod_dirs.h"
 #include "ml_api.h"
+#include "luau_bridge.h"
 
 namespace fs = std::filesystem;
 
@@ -99,7 +100,7 @@ static std::string Lower(std::string s) { for (auto& c : s) { c = (char)tolower(
 // At start the loader looks at every mods\*\loader\version.dll; when one is newer than itself it puts that one
 // in its place (it renames itself to version.dll.old, which the next start deletes). The newest loader always
 // wins, whatever order the mods were installed in, and it reads every mod the older ones did.
-#define LOADER_VERSION "2.3.1"
+#define LOADER_VERSION "2.4.0"
 static const char kVersionMark[] = "DT-MOD-LOADER-VERSION=" LOADER_VERSION ";";   // found in the file by the next loaders
 static HMODULE g_self;
 static const char* MyVersion() { return kVersionMark + sizeof "DT-MOD-LOADER-VERSION=" - 1; }   // "1.6.0;"
@@ -329,6 +330,88 @@ static void InstallSites() {
 // ------------------------------------------------------------------ code mods
 // A mod may ship code: every mods/<mod>/*.dll (the mod folder itself, not its subfolders) is loaded into
 // the game at start. They load on a thread of their own, after the game's own DLLs are in.
+//
+// Hot reload (mod_configs\mod_loader.ini "hot reload = true", docs/HOT_RELOAD.md): each DLL is loaded from a copy in
+// mods\.cache\hot, so the mod maker's build can overwrite the real file while the game runs. A watcher sees the new
+// file, calls the old build's MLUnload export (if it has one), drops its event callbacks and Luau functions, frees it
+// and loads the new build from a fresh copy. A build that used HookCall stays: its hooks cannot be taken out.
+struct Plugin {
+    fs::path src;
+    fs::file_time_type stamp{};
+    std::uintmax_t size = 0;
+    HMODULE mod = nullptr;
+    int gen = 0;
+    bool pinned = false;                                  // HookCall: never reloaded
+};
+static std::vector<Plugin> g_plugins;
+
+static bool Stamp(const fs::path& p, fs::file_time_type& t, std::uintmax_t& n) {
+    std::error_code ec;
+    t = fs::last_write_time(p, ec); if (ec) return false;
+    n = fs::file_size(p, ec); return !ec;
+}
+
+static HMODULE LoadCopy(Plugin& pl) {
+    std::error_code ec;
+    fs::path dir = g_game / "mods" / ".cache" / "hot";
+    fs::create_directories(dir, ec);
+    fs::path stem = pl.src.stem();
+    fs::path dst = dir / (stem.wstring() + L"." + std::to_wstring(++pl.gen) + L".dll");
+    fs::remove(dst, ec);
+    if (!fs::copy_file(pl.src, dst, fs::copy_options::overwrite_existing, ec)) {
+        Log("hot reload: could not copy %s (%s)", U8(pl.src).c_str(), ec.message().c_str());
+        return nullptr;
+    }
+    fs::path pdb = pl.src; pdb.replace_extension(".pdb");     // so a debugger still finds the symbols
+    if (fs::is_regular_file(pdb, ec)) fs::copy_file(pdb, dst.parent_path() / (dst.stem().wstring() + L".pdb"), fs::copy_options::overwrite_existing, ec);
+    return LoadLibraryW(dst.c_str());
+}
+
+static void CallUnload(HMODULE m) {
+    using UnloadFn = void (*)(void);
+    if (auto f = (UnloadFn)GetProcAddress(m, "MLUnload")) {
+        __try { f(); } __except (EXCEPTION_EXECUTE_HANDLER) { Log("hot reload: MLUnload faulted (%08lX)", GetExceptionCode()); }
+    }
+}
+
+static void Reload(Plugin& pl) {
+    std::string name = U8(pl.src.filename());
+    std::string why;
+    if (pl.pinned || !ml::DropModule(pl.mod, &why)) {
+        if (!pl.pinned) Log("hot reload: %s not reloaded: %s. Restart the game to load the new build.", name.c_str(), why.c_str());
+        pl.pinned = true;
+        ml::Toast(("Restart to load the new " + name).c_str());
+        return;
+    }
+    CallUnload(pl.mod);
+    int fns = luau::Forget(pl.mod);
+    if (fns) Log("hot reload: %s added %d Luau function%s: the old build stays loaded for the scripts already running "
+                 "(new scripts get the new build's)", name.c_str(), fns, fns == 1 ? "" : "s");
+    else FreeLibrary(pl.mod);
+    pl.mod = LoadCopy(pl);
+    if (pl.mod) { Log("hot reload: %s reloaded (build %d)", name.c_str(), pl.gen); ml::Toast(("Reloaded " + name).c_str()); }
+    else { Log("hot reload: %s FAILED to load (error %lu)", name.c_str(), GetLastError()); ml::Toast(("Reload failed: " + name).c_str()); }
+}
+
+static DWORD WINAPI WatchPlugins(LPVOID) {
+    for (;;) {
+        Sleep(500);
+        for (auto& pl : g_plugins) {
+            fs::file_time_type t; std::uintmax_t n;
+            if (!Stamp(pl.src, t, n) || (t == pl.stamp && n == pl.size)) continue;
+            // the build may still be writing it: wait until it stands still for one look and opens for reading
+            Sleep(300);
+            fs::file_time_type t2; std::uintmax_t n2;
+            if (!Stamp(pl.src, t2, n2) || t2 != t || n2 != n) continue;
+            HANDLE h = CreateFileW(pl.src.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+            if (h == INVALID_HANDLE_VALUE) continue;
+            CloseHandle(h);
+            pl.stamp = t; pl.size = n;
+            Reload(pl);
+        }
+    }
+}
+
 static DWORD WINAPI LoadPlugins(LPVOID) {
     std::error_code ec;
     std::vector<fs::path> dlls;
@@ -337,13 +420,25 @@ static DWORD WINAPI LoadPlugins(LPVOID) {
             if (f.is_regular_file() && Lower(U8(f.path().extension())) == ".dll") dlls.push_back(f.path());
     }
     std::sort(dlls.begin(), dlls.end());
+    std::string hv = Lower(cfg::Get("mod_loader", "hot reload"));
+    bool hot = hv == "true" || hv == "1" || hv == "yes" || hv == "on";
+    if (hot) {
+        fs::path dir = g_game / "mods" / ".cache" / "hot";
+        fs::remove_all(dir, ec);                          // last session's copies
+        Log("hot reload is on: code mods load from copies in %s and reload when their DLL changes", U8(dir).c_str());
+    }
     for (auto& p : dlls) {
-        HMODULE m = LoadLibraryW(p.c_str());
+        Plugin pl; pl.src = p;
+        Stamp(p, pl.stamp, pl.size);
+        HMODULE m = hot ? LoadCopy(pl) : LoadLibraryW(p.c_str());
         DWORD err = m ? 0 : GetLastError();
         std::lock_guard<std::mutex> lk(g_mx);
         if (m) Log("code mod loaded: %s", U8(p).c_str());
         else Log("code mod FAILED to load (error %lu): %s", err, U8(p).c_str());
+        pl.mod = m;
+        if (hot && m) g_plugins.push_back(pl);
     }
+    if (hot && !g_plugins.empty()) if (HANDLE t = CreateThread(nullptr, 0, WatchPlugins, nullptr, 0, nullptr)) CloseHandle(t);
     return 0;
 }
 

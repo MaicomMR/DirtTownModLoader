@@ -29,7 +29,7 @@ PUBLIC KitCallOrder, KitStepThunk, g_kitStepNext, KitItemSpyThunk, g_kitItemOrig
 PUBLIC g_kitTipBack, g_kitOrderBack, g_kitHudNext, g_kitLooseFlag, g_kitTrailerBack
 PUBLIC KitHudLateThunk, g_kitLateNext
 PUBLIC KitHudThunkR15, KitHudLateThunkR15, KitMouseThunkBl, KitLightSprings, g_kitLightSprings
-PUBLIC KitHudThunkRdi, KitHudLateThunkRdi
+PUBLIC KitHudThunkRdi, KitHudLateThunkRdi, KitHudThunkR12, KitHudLateThunkR12
 
 .data
 g_kitTipBack    dq 0            ; the game's box spawner, after the 7 bytes the jump replaced
@@ -403,6 +403,31 @@ KitHudLateThunkRdi PROC
     add     rsp, 38h
     ret
 KitHudLateThunkRdi ENDP
+
+; 5c25db8fe242 keeps the site in r12
+KitHudThunkR12 PROC
+    sub     rsp, 48h
+    mov     rax, qword ptr [rsp+48h+28h]
+    mov     qword ptr [rsp+20h], rax
+    call    qword ptr [g_kitHudNext]
+    mov     qword ptr [rsp+38h], rax
+    mov     rcx, r12
+    call    KitSpawnerFrame
+    mov     rax, qword ptr [rsp+38h]
+    add     rsp, 48h
+    ret
+KitHudThunkR12 ENDP
+
+KitHudLateThunkR12 PROC
+    sub     rsp, 38h
+    call    qword ptr [g_kitLateNext]
+    mov     qword ptr [rsp+28h], rax
+    mov     rcx, r12
+    call    KitHudLate
+    mov     rax, qword ptr [rsp+28h]
+    add     rsp, 38h
+    ret
+KitHudLateThunkR12 ENDP
 
 ; staging (light) hook: bl = 0 frees the mouse for the UI while a code mod's window or the spawner sheet is out
 KitMouseThunkBl PROC

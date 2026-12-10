@@ -48,6 +48,7 @@ std::vector<FileDef> g_files = {
         { "inspector", "F6", "Opens and closes the inspector, a tool for mod makers: the site's machines and their memory, live. See docs/INSPECTOR.md." },
         { "tailgate lock", "Y", "In any hook truck: locks or lets go the tailgate of the dump body it carries. Let it go before you tip." },
         { "no machine limit", "true", "true: a site takes any number of machines, attachments and trailers. The game itself stops at 16 buckets, beds and hoppers; past 16 they work but do not carry dirt. false: the game's limit. Restart the game after changing it." },
+        { "hot reload", "false", "true: code mods (mods\\<mod>\\*.dll) are loaded from a copy, so you can rebuild a DLL while the game runs; the loader loads the new build within a second. For mod makers. See docs/HOT_RELOAD.md. Restart the game after changing it." },
     } },
 };
 

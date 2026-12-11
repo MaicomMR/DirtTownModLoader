@@ -1,0 +1,6 @@
+name = "Vehicle wheel steering API"
+version = "0.1.0"
+loader = "2.3.0"
+description = "SDK extension: physical per-wheel steering for native-format mods on Dirt Town 5c25db8fe242."
+enabled = true
+needs = ["vehicle_wheels.dll"]

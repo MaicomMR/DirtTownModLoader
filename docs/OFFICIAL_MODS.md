@@ -2,8 +2,14 @@
 
 Since build **0.1.0 d688fe6ae923** (staging, 2026-12-07) Dirt Town loads mods itself: machines, trailers and
 attachments, from `%APPDATA%\Dirt Town\<your Steam account number>\mods\<folder>\mod.toml` (`format = 1`). The
-developers' guide and packer come in their own zip, `dirt-town-mods.zip` (the MODS page in the game links it, and the
-developers post each new one with the staging build). This page compares that format with the loader's, lists the
+developers' guide and packer come in their own zip, `dirt-town-mods.zip`.
+
+> **Where to get `dirt-town-mods.zip`:** it is not on Steam, Nexus or in the game folder, and the game's MODS page
+> does not link it. The developers post each new one as an attachment in the official Dirt Town Discord's
+> modding announcements channel, together with the staging build it is made for. Take the newest one there. It is
+> a kit for mod makers (guide, examples, packer); players don't need it to play mods.
+
+This page compares that format with the loader's, lists the
 game's limits, and says how to move a loader machine mod over. Always work from the newest zip: its `README.md` is
 the full reference, this page is a summary.
 

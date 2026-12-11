@@ -1,0 +1,30 @@
+name: Vehicle wheel SDK example
+
+on:
+  pull_request:
+    paths:
+      - "examples/vehicle_wheels/**"
+      - "sdk/modloader.h"
+      - "sdk/vehicle_wheels.h"
+      - "tools/vsenv.bat"
+      - ".github/workflows/vehicle-wheels.yml"
+  push:
+    paths:
+      - "examples/vehicle_wheels/**"
+      - "sdk/modloader.h"
+      - "sdk/vehicle_wheels.h"
+      - "tools/vsenv.bat"
+      - ".github/workflows/vehicle-wheels.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Test wheel access and build the companion DLL
+        shell: cmd
+        run: examples\vehicle_wheels\build.bat

@@ -15,6 +15,7 @@ Everything a code mod needs is in [`sdk/`](../sdk):
 | `sdk/modloader.h` | the API: events, `MLApi`, `MLCard`, `MLImGui`, `MLBind()`. Plain C, any compiler |
 | `sdk/paper.h` | optional, C++: draw your own windows in the loader's paper look with the game's Dear ImGui |
 | `sdk/imconfig_game.h` | the Dear ImGui build settings that match the game's (only for mods that draw) |
+| `sdk/vehicle_wheels.h` | contract for the experimental [physical wheel-steering extension](../examples/vehicle_wheels/README.md), mapped for game build `5c25db8fe242` |
 
 A complete small example is in [`examples/code_mod`](../examples/code_mod).
 

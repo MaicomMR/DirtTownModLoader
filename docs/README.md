@@ -41,7 +41,6 @@ Four small Python scripts in [`tools/`](../tools) (Python 3.8 or newer, nothing 
 | [`dt_walk.py`](../tools/dt_walk.py) | makes a model's walk file (what you stand on) and keeps its hash right when the model changes |
 | [`dt_glb.py`](../tools/dt_glb.py) | turns a `.mesh` into a GLB for the game's own mod packer ([OFFICIAL_MODS.md](OFFICIAL_MODS.md#dt_glbpy)) |
 
-The game's own packer, `tools/mod_build.py` in the game's mod kit, needs Python 3.11 or newer.
 
 More in [tools/README.md](../tools/README.md).
 

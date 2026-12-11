@@ -318,7 +318,7 @@ def check_item(folder, file, rep):
         if ext == ".wav": check_wav(p, rep)
         if ext == ".mesh":
             with open(p, "rb") as fh:
-                if fh.read(4) != b"DIGM": rep.err(f"{f}: not a packed mesh (no DIGM): build it with tools/mod_build.py")
+                if fh.read(4) != b"DIGM": rep.err(f"{f}: not a packed mesh (no DIGM): pack the GLB into a .mesh first")
 
 
 def check_mod(folder):

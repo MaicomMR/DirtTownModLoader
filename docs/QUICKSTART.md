@@ -68,7 +68,7 @@ settings files, machine files. Change your files and restart the game to see the
 
 **Public build 9b728dc85f75 only.** On staging the loader ignores `[[catalog]]` rows (the log says
 `catalog entries not used: this game has its own mods`). There, make the truck in the game's own format instead:
-[OFFICIAL_MODS.md](OFFICIAL_MODS.md), starting from the `flat_trailer` example in the game's mod kit.
+[OFFICIAL_MODS.md](OFFICIAL_MODS.md).
 
 Now a new machine: a stronger hook truck, sold next to the stock one. It uses the stock model, so there is nothing
 to model. This is a **variant**: the hook truck class with a file of its own.

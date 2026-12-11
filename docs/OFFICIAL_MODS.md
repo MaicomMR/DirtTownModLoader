@@ -1,17 +1,10 @@
 # The game's own mods, and moving a machine mod to them
 
 Since build **0.1.0 d688fe6ae923** (staging, 2026-12-07) Dirt Town loads mods itself: machines, trailers and
-attachments, from `%APPDATA%\Dirt Town\<your Steam account number>\mods\<folder>\mod.toml` (`format = 1`). The
-developers' guide and packer come in their own zip, `dirt-town-mods.zip`.
-
-> **Where to get `dirt-town-mods.zip`:** it is not on Steam, Nexus or in the game folder, and the game's MODS page
-> does not link it. The developers post each new one as an attachment in the official Dirt Town Discord's
-> modding announcements channel, together with the staging build it is made for. Take the newest one there. It is
-> a kit for mod makers (guide, examples, packer); players don't need it to play mods.
-
-This page compares that format with the loader's, lists the
-game's limits, and says how to move a loader machine mod over. Always work from the newest zip: its `README.md` is
-the full reference, this page is a summary.
+attachments, from `%APPDATA%\Dirt Town\<your Steam account number>\mods\<folder>\mod.toml` (`format = 1`).
+This page compares that format with the loader's, lists the game's limits, and says how to move a loader machine
+mod over. The game's log (`%APPDATA%\Dirt Town\<account>\log\run.*.log`, lines starting `mod:`) says what it
+refuses and why, and `tools/dt_check.py` checks a mod before the game starts.
 
 - [What goes where now](#what-goes-where-now)
 - [How close the two formats are](#how-close-the-two-formats-are)
@@ -41,7 +34,7 @@ mods folder and leaves that mod's loader version out; on 9b728dc85f75 it loads t
 | where | `<game>\mods\<mod>\` (or the zip) | `%APPDATA%\Dirt Town\<account>\mods\<folder>\`, no subfolders |
 | manifest | `mod.toml`: `name`, `version = "2.1"`, `[[catalog]]` rows | `mod.toml`: `format = 1`, `id`, `name`, `author`, `version = 210` (an integer), `[[item]] id / file` |
 | what a machine is | a stock class (`hooklift`, `trailer`, ...) with its own spec file `machines/<class>_<kind>.toml` | generic: `[[body]]` boxes, `[[joint]]` hinges and sliders with rams, `[[axle]]` and `[tyres]`, `[tracks]`, `[drive]`, `[[control]]` |
-| model | `.mesh` (DIGM version 2) | the same `.mesh`, packed from a GLB by the game's `mod_build.py` |
+| model | `.mesh` (DIGM version 2) | the same `.mesh`, packed from a GLB by the game's own packer |
 | materials | slots 0 to 11, we use 10 (baked colour) and 11 (mirror) | the same slots by name, but a mod's GLB may use only paint, trim, rubber, steel, dark, glass, lamp, beacon, baked and mirror (no bark or leaf); `paint:deck` puts a primitive in paint area `deck` |
 | parts | parts with a pivot relative to the parent | GLB nodes with a translation relative to the parent: the same numbers |
 | wheels | each wheel its own part (`wheel_fl` ...) | one wheel node, drawn at every wheel (built as the left one) |
@@ -88,7 +81,7 @@ Rules of the copy (they are in the loader's `mod_dirs.cpp`):
 ## What changed on staging 2026-12-10: wheels and articulated steering
 
 The developers' new staging build (2026-12-10) keeps **format 2** and adds to it, so every format 2 mod still loads.
-Its kit (`dirt-town-mods.zip`, 15.4 MB) has a second example, `articulated_hauler`, the game's six-wheeled rock truck.
+Its new rows cover machines like the game's six-wheeled rock truck.
 
 - **Wheels:** `[wheels]` (tyre, strut and soil figures), `[[axle]]` (16, a mirrored pair on a body, `strut` or
   `tyre` mount) and `[[bogie]]` (8, walking beams over two axles). A machine rolls on tracks or on axles, and the
@@ -108,7 +101,7 @@ The loader copies these mods as it did before (format 2). Run `tools\dt_check.py
 
 ## What changed in 48a77946f76f: mod format 2
 
-Staging build **0.2.0 48a77946f76f** (Steam build 27267753, 2026-12-09) came with a new `dirt-town-mods.zip`, and
+Staging build **0.2.0 48a77946f76f** (Steam build 27267753, 2026-12-09):
 the game's own mods are now **format 2**. The game refuses every format 1 mod with
 `mod.toml: written for mod format 1, this game reads 2`: their item files have to be written again.
 
@@ -130,8 +123,7 @@ the game's own mods are now **format 2**. The game refuses every format 1 mod wi
 - **Models:** `[model]` (was `[mesh]`) with `axes`, `offset`, `inside` (the cab's parts), `lit`, colours and
   `[model.paint]`; new optional files beside it: the **far copy** (`.coarse`, `tools/mod_coarse.py`), the **walk
   surface** (`.walk.toml`, `tools/mod_walk.py`) and the **rig** (`.toml`: belt shoes, track wheels, cylinders,
-  hoses). The packer `tools/mod_build.py` is unchanged.
-- The example is the game's own crawler dozer, written as a mod.
+  hoses).
 
 What the loader does about it (2.3.1):
 
@@ -148,7 +140,7 @@ What the loader does about it (2.3.1):
 
 ## What changed in 0.2.0
 
-Staging build **0.2.0 6567e33bb70c** (2026-12-08) came with a new `dirt-town-mods.zip`:
+Staging build **0.2.0 6567e33bb70c** (2026-12-08) changed the format:
 
 - **Bigger models:** a packed `.mesh` may be 16 MB (was 4 MB), with up to 1024 parts and 2048 primitives (was 256
   and 1024). The packer now refuses an oversized mesh before it writes anything, so the old one stays.
@@ -218,21 +210,18 @@ elevation_offset_deg = 0  # -30 to 30: degrees added to the set's elevation
 ```
 
 The player's own zoom (50 to 125 %) still works on top, a towed trailer adds its length, and the cab view is not
-changed. The helicopter example in the zip uses `distance_scale = 1.3` so the rotor stays in the frame.
+changed. A helicopter, for example, wants `distance_scale = 1.3` so the rotor stays in the frame.
 
 ## Moving a machine mod, step by step
 
-1. Read the game's guide (`README.md` in its mods zip) once, all of it: ids, bodies, joints, axles, the drive and
-   the controls each have rules the game checks when it loads the mod, and it refuses the whole mod with a reason in
-   its log (`%APPDATA%\Dirt Town\<account>\log\run.*.log`, lines starting `mod:`).
+1. Know the rules the game checks when it loads a mod: ids, bodies, joints, axles, the drive and the controls (this
+   page and `tools/dt_check.py`). It refuses the whole mod with a reason in its log (`%APPDATA%\Dirt Town\<account>\log\run.*.log`, lines starting `mod:`).
 2. Make the GLB from your `.mesh` with `dt_glb.py` (below): one wheel node, the parts that move as their own nodes,
    empty nodes for link and cylinder pins.
 3. Write the item file from your spec: masses and sizes from your `machines/<class>_<kind>.toml`, boxes for each
    body (keep them simple: the game collides with the boxes, the mesh is only drawn), the axles where your wheels
    stand (axle `x` must be 0: duals become one wide tyre).
-4. `python -I tools/mod_build.py <folder>` from the game's mod kit (the game's packer; it needs Python 3.11 or
-   newer, our own tools need 3.8) packs every GLB into its `.mesh` and refuses what the game
-   would refuse.
+4. Pack every GLB into its `.mesh` with the game's own packer, then run `python -I tools/dt_check.py <folder>`.
 5. Put the folder in the game's mods folder and start the game: the MODS page lists it, or says why not. The
    machines are on the forward station.
 6. Keep the same item ids as your loader rows, so players see the same names.

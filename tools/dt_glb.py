@@ -1,5 +1,5 @@
 r"""A Dirt Town .mesh (ours, made for the mod loader, or the game's own) out to a GLB in the shape the game's
-official mod format wants, so the game's own packer (tools/mod_build.py in the official mods zip) makes the
+official mod format wants, so the game's own packer makes the
 .mesh an official mod uses. The .mesh format is the same one both ways (DIGM version 2, the same material
 slots); what changes is how the parts are bound: in an official mod a [[body]] mesh names the node that draws
 it, and one wheel node, at the root and unturned, is drawn at every wheel.
@@ -7,7 +7,6 @@ it, and one wheel node, at the root and unturned, is drawn at every wheel.
 Python 3.8 or newer, nothing to install.
 
     python dt_glb.py my_trailer.mesh my_trailer.glb --wheel wheel_fl --drop "wheel_??" --drop "lash_*"
-    python mod_build.py my_mod_folder          (the game's packer: GLB -> .mesh, with the game's checks)
 
 Options (each can be given many times, applied in this order):
     --drop PATTERN          leave out parts whose name matches (fnmatch: * ? [..]); their children too

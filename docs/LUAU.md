@@ -167,8 +167,7 @@ all three. Where to call what:
 | `render(dt)` | every game that has the machine | reading only: `world`, `terrain.height`, `loader.show`, `loader.marker`. A world change here would run once on every player's game |
 | `cab(dt, fresh)` | only the game whose eye is in this cab | `loader.show`, `loader.key_held`, readings |
 
-The game's own `tune` table and handles (`machine.ram`, `machine.body`, ...) are the game's: see its guide in
-`dirt-town-mods.zip` ([where to get it](OFFICIAL_MODS.md)). The game itself still lets a script read only its own machine; `world.info` and `world.nearest`
+The game's own `tune` table and handles (`machine.ram`, `machine.body`, ...) are the game's own. The game itself still lets a script read only its own machine; `world.info` and `world.nearest`
 are how a script reads the others.
 
 ## Multiplayer and players without the loader

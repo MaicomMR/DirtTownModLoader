@@ -1,7 +1,6 @@
 # Tools for mod makers
 
-Small Python scripts for making Dirt Town mods. Python 3.8 or newer, nothing else to install. (The game's own
-packer, `mod_build.py` in the game's mod kit, needs Python 3.11.) None of them change
+Small Python scripts for making Dirt Town mods. Python 3.8 or newer, nothing else to install. None of them change
 the game: they only read `data.pack` and write the files you ask for.
 
 Copy them into your Dirt Town folder (or anywhere, and pass `--game` to `dt_files.py`). Run them from a command

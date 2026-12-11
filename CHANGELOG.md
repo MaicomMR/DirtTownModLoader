@@ -106,7 +106,7 @@
   updated, which of your mods are off until a loader update, and that vehicle mods in the game's own format, map
   mods and file mods still work. It no longer tells you to switch Steam branches. It shows once per game build and
   the game keeps starting behind it.
-- Docs for the game's 0.2.0 mod kit: bigger limits (16 MB models, 1024 parts, 33 bodies, 32 joints, 4 outlets),
+- Docs for the game's 0.2.0 mod format: bigger limits (16 MB models, 1024 parts, 33 bodies, 32 joints, 4 outlets),
   the `[camera]` table, the Python 3.11 packer, saves and multiplayer on 0.2.0 (docs/OFFICIAL_MODS.md,
   docs/GAME_VERSIONS.md). New: props (posts, signs, walls) in docs/MAKING_MODS.md, a release checklist, and
   tools/dt_glb.py, which turns a .mesh into a GLB for the game's own packer.
